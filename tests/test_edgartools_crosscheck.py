@@ -70,3 +70,22 @@ def test_bundled_ticker_list_loads():
     n = edgar_source.load_tickers(con)
     assert n > 5000
     assert "AAPL" in con.execute("SELECT tickers FROM companies WHERE cik = 320193").fetchone()[0]
+
+
+def test_prune_keeps_needed_tags_only():
+    doc = tricky_doc()
+    kept = edgar_source.prune(doc)["facts"]
+    assert "EarningsPerShareBasic" not in kept["us-gaap"]
+    assert {"AssetsCurrent", "Liabilities", "Revenues"} <= set(kept["us-gaap"])
+    assert "EntityCommonStockSharesOutstanding" in kept["dei"]
+
+
+def test_every_tag_the_code_uses_is_loaded():
+    """If someone adds a tag to measures.py but not to NEEDED_TAGS, it would silently read nothing."""
+    import re
+    from pathlib import Path
+    import quantin
+    src = "".join((Path(quantin.__file__).parent / f).read_text() for f in ("measures.py", "screen.py"))
+    used = {t for t in re.findall(r'"([A-Z][A-Za-z]{12,})"', src)}
+    needed = edgar_source.NEEDED_TAGS["us-gaap"] | edgar_source.NEEDED_TAGS["dei"]
+    assert used - needed == set()

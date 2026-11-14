@@ -87,22 +87,64 @@ def facts_from_doc(doc: dict) -> Iterator[store.Fact]:
             filed=parse_date(f.filing_date))
 
 
-def load_doc(con, doc: dict) -> int:
-    con.execute("DELETE FROM facts WHERE cik = ?", [int(doc["cik"])])
-    return store.insert_facts(con, facts_from_doc(doc))
+# Line items the screen and the sandbox use. Companies report thousands; loading
+# only these keeps the full load to minutes. Add a tag here and re-run `load` to use it.
+NEEDED_TAGS = {
+    "us-gaap": {
+        "AssetsCurrent", "Liabilities", "LiabilitiesAndStockholdersEquity",
+        "StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "MinorityInterest", "PreferredStockValue",
+        "CashAndCashEquivalentsAtCarryingValue",
+        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "Cash",
+        "ShortTermInvestments", "MarketableSecuritiesCurrent",
+        "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+        "LongTermDebt", "LongTermDebtCurrent", "LongTermDebtNoncurrent", "ShortTermBorrowings",
+        "CommonStockSharesOutstanding",
+        "NetCashProvidedByUsedInOperatingActivities",
+        "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet",
+        "OperatingIncomeLoss", "NetIncomeLoss", "ProfitLoss",
+        "InventoryNet", "AccountsReceivableNetCurrent", "Assets", "Goodwill",
+    },
+    "dei": {"EntityCommonStockSharesOutstanding"},
+}
+
+
+def prune(doc: dict, needed: dict = NEEDED_TAGS) -> dict:
+    facts = doc.get("facts") or {}
+    kept = {tax: {t: body for t, body in tags.items() if t in needed.get(tax, ())}
+            for tax, tags in facts.items() if tax in needed}
+    return {**doc, "facts": kept}
+
+
+def load_doc(con, doc: dict, all_tags: bool = False, replace: bool = True) -> int:
+    if replace:
+        con.execute("DELETE FROM facts WHERE cik = ?", [int(doc["cik"])])
+    return store.insert_facts(con, facts_from_doc(doc if all_tags else prune(doc)))
 
 
 def load_dir(con, directory: Path, limit: int | None = None, progress_every: int = 1000) -> int:
+    """Full reload: clears the facts table once, then inserts every company."""
+    import time
+
     files = sorted(directory.glob("*.json"))
+    if not files:
+        raise FileNotFoundError(f"no company files in {directory}; run `python -m quantin download` first")
     if limit is not None:
         files = files[:limit]
-    total = 0
+    con.execute("DELETE FROM facts")
+    total, start = 0, time.monotonic()
     for i, path in enumerate(files, 1):
-        doc = json.loads(path.read_bytes(), parse_float=Decimal)
-        if "cik" in doc:
-            total += load_doc(con, doc)
+        try:
+            doc = json.loads(path.read_bytes(), parse_float=Decimal)
+            if "cik" in doc:
+                total += load_doc(con, doc, replace=False)
+        except Exception as e:  # one malformed file shouldn't stop the load
+            print(f"  skipped {path.name}: {e}")
         if progress_every and i % progress_every == 0:
-            print(f"  loaded {i:,}/{len(files):,} companies")
+            rate = i / (time.monotonic() - start)
+            left = (len(files) - i) / rate / 60
+            print(f"  loaded {i:,}/{len(files):,} companies, {total:,} facts, ~{left:.0f} min left")
     return total
 
 

@@ -114,14 +114,34 @@ def _load_json(raw: bytes) -> dict:
     return json.loads(raw, parse_float=Decimal)
 
 
+_FACT_COLUMNS = ["cik", "taxonomy", "tag", "unit", "period_start", "period_end", "value",
+                 "form", "fy", "fp", "accession", "filed", "knowable"]
+
+
 def insert_facts(con: duckdb.DuckDBPyConnection, facts: Iterable[Fact]) -> int:
+    """Bulk insert. Row-by-row inserts ran at ~800 rows/s, far too slow for the SEC file.
+
+    Values travel as text and are cast to DECIMAL inside DuckDB, so they stay exact.
+    """
+    import pandas as pd
+
     rows = [
-        (f.cik, f.taxonomy, f.tag, f.unit, f.period_start, f.period_end, f.value,
+        (f.cik, f.taxonomy, f.tag, f.unit, f.period_start, f.period_end, str(f.value),
          f.form, f.fy, f.fp, f.accession, f.filed, knowable_on(f.filed))
         for f in facts
     ]
-    if rows:
-        con.executemany("INSERT INTO facts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+    if not rows:
+        return 0
+    df = pd.DataFrame(rows, columns=_FACT_COLUMNS)
+    df["fy"] = df["fy"].astype("Int64")
+    con.register("incoming_facts", df)
+    con.execute("""
+        INSERT INTO facts
+        SELECT cik, taxonomy, tag, unit, CAST(period_start AS DATE), CAST(period_end AS DATE),
+               CAST(value AS DECIMAL(38, 6)), form, CAST(fy AS INTEGER), fp, accession,
+               CAST(filed AS DATE), CAST(knowable AS DATE)
+        FROM incoming_facts""")
+    con.unregister("incoming_facts")
     return len(rows)
 
 
