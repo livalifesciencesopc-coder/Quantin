@@ -1,55 +1,50 @@
 """Command line. `python -m quantin run` does everything end to end.
 
-Steps: download SEC data -> load it -> find companies with positive NCAV or
-net cash -> fetch their prices -> fetch industry codes for those that pass ->
-screen -> write the table and case-file skeletons to output/.
+Steps: download SEC data with edgartools -> load it -> find companies with
+positive NCAV or net cash -> fetch their prices -> fetch industry codes for
+those that pass -> screen -> write the table and case-file skeletons.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
-import json
 import sys
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 
-from . import casefile, decisions, measures, prices, screen, sec, store
+from . import casefile, decisions, edgar_source, measures, prices, screen, store
 
 DATA = Path("data")
 OUT = Path("output")
 
 
-def _identity(args) -> str:
-    ident = args.identity or ""
-    if not ident:
-        cfg = Path("identity.txt")
-        ident = cfg.read_text().strip() if cfg.exists() else ""
+def _identity(args, required: bool = True) -> str:
+    ident = getattr(args, "identity", None) or ""
+    if not ident and Path("identity.txt").exists():
+        ident = Path("identity.txt").read_text().strip()
     if "@" not in ident:
-        sys.exit("Set the SEC contact: --identity 'Your Name you@example.com' or put it in identity.txt")
+        if required:
+            sys.exit("Set the SEC contact: --identity 'Your Name you@example.com' or put it in identity.txt")
+        return ""
     return ident
 
 
 def cmd_download(args):
-    ident = _identity(args)
-    zip_path = DATA / "companyfacts.zip"
-    if zip_path.exists() and not args.refresh:
-        print(f"{zip_path} exists; use --refresh to re-download")
-    else:
-        print("Downloading SEC companyfacts.zip (over 1 GB; several minutes)...")
-        sec.download(sec.COMPANYFACTS_ZIP, zip_path, ident)
-    tick = DATA / "company_tickers_exchange.json"
-    sec.download(sec.TICKERS_EXCHANGE, tick, ident)
+    target = edgar_source.facts_dir()
+    if target.exists() and any(target.glob("*.json")) and not args.refresh:
+        print(f"{target} already has data; use --refresh to download again")
+        return
+    print("Downloading SEC company facts with edgartools (about 2 GB unpacked; several minutes)...")
+    edgar_source.download(_identity(args))
     print("Download done.")
 
 
 def cmd_load(args):
     con = store.connect(args.db)
     decisions.init(con)
-    n = store.load_companyfacts_zip(con, DATA / "companyfacts.zip", limit=args.limit)
-    doc = json.loads((DATA / "company_tickers_exchange.json").read_text())
-    c = store.load_tickers_exchange(con, doc)
+    n = edgar_source.load_dir(con, edgar_source.facts_dir(), limit=args.limit)
+    c = edgar_source.load_tickers(con)
     print(f"Loaded {n:,} facts and {c:,} companies with tickers.")
 
 
@@ -66,15 +61,15 @@ def candidates(con, as_of: date) -> list[str]:
     return sorted(set(out))
 
 
-def enrich(con, ciks: list[int], identity: str) -> None:
+def enrich(con, ciks: list[int]) -> None:
     todo = store.missing_metadata(con, ciks)
     for i, cik in enumerate(todo, 1):
         try:
-            store.load_submission_doc(con, sec.fetch_submission(cik, identity))
+            store.load_submission_doc(con, edgar_source.company_metadata(cik))
         except Exception as e:  # one failure shouldn't stop the screen
-            print(f"  could not fetch metadata for CIK {cik}: {e}")
+            print(f"  could not fetch details for CIK {cik}: {e}")
         if i % 50 == 0:
-            print(f"  metadata {i}/{len(todo)}")
+            print(f"  company details {i}/{len(todo)}")
 
 
 def write_outputs(con, rows, as_of, price_map, top: int) -> Path:
@@ -111,10 +106,14 @@ def cmd_screen(args):
     price_map = screen.load_prices_csv(price_path)
 
     rows = screen.run(con, as_of, price_map)
-    if args.identity or Path("identity.txt").exists():
+    ident = _identity(args, required=False)
+    if ident:
+        edgar_source.configure(ident)
         print(f"Fetching industry codes for {len(rows)} passing companies...")
-        enrich(con, [r.cik for r in rows], _identity(args))
+        enrich(con, [r.cik for r in rows])
         rows = screen.run(con, as_of, price_map)   # re-run so banks and funds drop out
+    else:
+        print("No SEC identity set: banks and funds can't be excluded until industry codes are fetched.")
     md = write_outputs(con, rows, as_of, price_map, args.top)
     print(f"{len(rows)} companies pass. Table: {md}; case files: {OUT / 'cases'}")
 

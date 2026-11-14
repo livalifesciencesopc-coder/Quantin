@@ -3,7 +3,7 @@ name = "quantin"
 version = "0.1.0"
 description = "Find US companies trading far below conservative value (partnership-era Buffett style)."
 requires-python = ">=3.11"
-dependencies = ["duckdb>=1.1"]
+dependencies = ["duckdb>=1.1", "edgartools>=6.1", "pandas"]
 
 [project.optional-dependencies]
 prices = ["yfinance"]

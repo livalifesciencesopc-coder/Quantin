@@ -4,7 +4,8 @@ Finds US-listed companies trading at or below 2/3 of net current asset value
 (NCAV), or below net cash. Partnership-era Buffett and Graham style: buy
 assets at a discount, hold for years, decide each case by hand.
 
-Every number comes from SEC filings and carries the date it was filed. A
+Every number comes from SEC filings, read with edgartools, and carries the
+date it was filed. A
 screen "as of" a date only sees filings made before that date.
 
 ## Set up (once, on your Mac)
@@ -14,7 +15,7 @@ cd ~/quantin
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[prices,dev]"
 echo "Your Name you@example.com" > identity.txt     # the SEC requires a contact
-python -m pytest -q                                  # should say 24 passed
+python -m pytest -q                                  # should say 29 passed
 ```
 
 ## Run
@@ -23,7 +24,8 @@ python -m pytest -q                                  # should say 24 passed
 python -m quantin run
 ```
 
-This downloads the SEC's bulk file (over 1 GB, a few minutes), loads it,
+This uses edgartools to download the SEC's bulk company facts (about 2 GB
+unpacked, a few minutes), loads them,
 prices the companies that could qualify, and writes:
 
 - `output/screen-<date>.md` and `.csv`: the ranked list, with red flags shown
@@ -56,6 +58,7 @@ Not yet automated: going-concern warnings and late filings. Check those by hand.
 
 | Path | What it is |
 |---|---|
+| `quantin/edgar_source.py` | All SEC access, through edgartools: download, parse, tickers, company details |
 | `quantin/store.py` | Facts table and "as of date" queries |
 | `quantin/dates.py` | Date parsing and the one-day delay before a filing is usable |
 | `quantin/measures.py` | NCAV, net cash, cash burn, dilution |
@@ -63,3 +66,4 @@ Not yet automated: going-concern warnings and late filings. Check those by hand.
 | `quantin/decisions.py` | Append-only decision log and scoring |
 | `quantin/casefile.py`, `quantin/templates/case_file.md` | Case-file skeletons |
 | `tests/test_leaks.py` | Tests that a future filing can never leak into a past date |
+| `tests/test_edgartools_crosscheck.py` | Checks edgartools' facts match a direct read of the same SEC file, value for value |

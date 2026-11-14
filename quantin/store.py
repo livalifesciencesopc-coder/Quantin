@@ -190,12 +190,19 @@ def load_tickers_exchange(con, doc: dict) -> int:
             e["tickers"].append(str(row[idx["ticker"]]))
         if row[idx["exchange"]]:
             e["exchanges"].append(str(row[idx["exchange"]]))
-    for cik, e in by_cik.items():
-        con.execute(
-            """INSERT INTO companies (cik, name, tickers, exchanges) VALUES (?,?,?,?)
-               ON CONFLICT (cik) DO UPDATE SET name = excluded.name,
-                   tickers = excluded.tickers, exchanges = excluded.exchanges""",
-            [cik, e["name"], ",".join(e["tickers"]), ",".join(dict.fromkeys(e["exchanges"]))])
+    import pandas as pd  # one bulk upsert instead of 10,000 single-row statements
+
+    incoming = pd.DataFrame(
+        [(cik, e["name"], ",".join(e["tickers"]), ",".join(dict.fromkeys(e["exchanges"])))
+         for cik, e in by_cik.items()],
+        columns=["cik", "name", "tickers", "exchanges"])
+    con.register("incoming_tickers", incoming)
+    con.execute(
+        """INSERT INTO companies (cik, name, tickers, exchanges)
+           SELECT cik, name, tickers, exchanges FROM incoming_tickers
+           ON CONFLICT (cik) DO UPDATE SET name = excluded.name,
+               tickers = excluded.tickers, exchanges = excluded.exchanges""")
+    con.unregister("incoming_tickers")
     return len(by_cik)
 
 
