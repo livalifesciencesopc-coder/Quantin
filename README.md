@@ -61,5 +61,5 @@ Not yet automated: going-concern warnings and late filings. Check those by hand.
 | `quantin/measures.py` | NCAV, net cash, cash burn, dilution |
 | `quantin/screen.py` | The screen and its table |
 | `quantin/decisions.py` | Append-only decision log and scoring |
-| `quantin/casefile.py`, `templates/case_file.md` | Case-file skeletons |
+| `quantin/casefile.py`, `quantin/templates/case_file.md` | Case-file skeletons |
 | `tests/test_leaks.py` | Tests that a future filing can never leak into a past date |

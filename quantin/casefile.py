@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import measures
 
-TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "case_file.md"
+TEMPLATE = Path(__file__).resolve().parent / "templates" / "case_file.md"
 
 
 def _m(x: Decimal | None) -> str:

@@ -11,3 +11,13 @@ dev = ["pytest"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["quantin"]
+
+[tool.setuptools.package-data]
+quantin = ["templates/*.md"]
