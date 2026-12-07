@@ -34,9 +34,10 @@ def run(cmd: list[str]) -> None:
     subprocess.run(cmd, check=True)
 
 
-def sharadar() -> None:
+def sharadar(download: bool = True) -> None:
     from . import sharadar as sh
-    run([sys.executable, "scripts/sharadar_download.py", "tickers", "actions", "stocks"])
+    if download:
+        run([sys.executable, "scripts/sharadar_download.py", "tickers", "actions", "stocks"])
     for name, n in sh.convert(sh.directory("data")).items():
         log(f"  {name}: " + ("unchanged" if n < 0 else f"{n:,} rows"))
 
@@ -103,8 +104,8 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
     from . import paper
     t0 = time.time(); log("Refresh started")
     try:
-        if not skip_download:
-            log("1/4 Sharadar prices"); sharadar()
+        log("1/4 Sharadar prices" + (" (no download; converting any zip already here)" if skip_download else ""))
+        sharadar(download=not skip_download)
         log("2/4 Derived price files"); derived()
         log("3/4 S&P 500"); 
         try: spy()
