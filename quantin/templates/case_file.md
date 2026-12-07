@@ -39,14 +39,8 @@ Major holders, insiders, their incentives. Is anyone motivated to close the gap?
 ## 5. Catalyst
 What could close the gap, and roughly when?
 
-## 6. The thesis in five sentences
-If it can't be written in five sentences, the verdict is pass.
-
-1.
-2.
-3.
-4.
-5.
+## 6. The thesis
+Why this is mispriced and what closes the gap, in plain words.
 
 ## 7. Sell conditions (written before buying)
 - The thesis is wrong if:

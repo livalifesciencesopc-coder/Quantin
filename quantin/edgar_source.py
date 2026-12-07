@@ -12,6 +12,7 @@ copy. We store the original, so nothing passes through a float.
 from __future__ import annotations
 
 import json
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Iterator
@@ -33,16 +34,26 @@ def configure(identity: str, data_dir: Path = DEFAULT_DIR) -> None:
     edgar.use_local_storage(str(data_dir.resolve()))
 
 
-def download(identity: str, data_dir: Path = DEFAULT_DIR) -> None:
-    """Bulk company facts (~2 GB unpacked) and the ticker reference files.
+def download(identity: str, data_dir: Path = DEFAULT_DIR, filings: bool = False) -> None:
+    """Bulk SEC data through edgartools.
 
-    Skips the ~5 GB submissions archive: company details are fetched one
-    company at a time, only for the few hundred that pass the screen.
+    Default: company facts (financial numbers) and the ticker reference files.
+    filings=True: the submissions archive instead (~5 GB unpacked): every
+    filing every company ever made, with form type, filing date and 8-K item
+    numbers. This is the history the sandbox needs to know why a company
+    stopped filing (takeover, bankruptcy, going private) and to date events.
     """
     from edgar.storage import download_edgar_data
 
     configure(identity, data_dir)
-    download_edgar_data(submissions=False, facts=True, reference=True)
+    if filings:
+        download_edgar_data(submissions=True, facts=False, reference=False)
+    else:
+        download_edgar_data(submissions=False, facts=True, reference=True)
+
+
+def submissions_dir(data_dir: Path = DEFAULT_DIR) -> Path:
+    return data_dir / "submissions"
 
 
 def facts_dir(data_dir: Path = DEFAULT_DIR) -> Path:
@@ -100,11 +111,47 @@ NEEDED_TAGS = {
         "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
         "LongTermDebt", "LongTermDebtCurrent", "LongTermDebtNoncurrent", "ShortTermBorrowings",
         "CommonStockSharesOutstanding",
+        "WeightedAverageNumberOfDilutedSharesOutstanding",
+        "WeightedAverageNumberOfSharesOutstandingBasic",
         "NetCashProvidedByUsedInOperatingActivities",
         "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
         "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet",
         "OperatingIncomeLoss", "NetIncomeLoss", "ProfitLoss",
         "InventoryNet", "AccountsReceivableNetCurrent", "Assets", "Goodwill",
+        # Added 21 Nov 2026 after the first sandbox screen showed 1 company in 5 with no
+        # revenue and many with debt reading zero: the tags companies actually use instead.
+        # Chosen by counting, among the Q1 2012 companies with a gap, which tags held the
+        # missing figure (research/first_pass/earnings_panel.py explains how they combine).
+        # Revenue
+        "SalesRevenueGoodsNet", "SalesRevenueServicesNet", "RevenuesNetOfInterestExpense",
+        "OilAndGasRevenue", "OilAndGasSalesRevenue", "HealthCareOrganizationRevenue",
+        "RegulatedAndUnregulatedOperatingRevenue", "RegulatedOperatingRevenue",
+        "ElectricUtilityRevenue", "ContractsRevenue", "RevenueMineralSales",
+        "RealEstateRevenueNet", "HomeBuildingRevenue", "FoodAndBeverageRevenue",
+        # Operating cash flow and net income under their other names
+        "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+        "NetIncomeLossAvailableToCommonStockholdersBasic",
+        # Operating income stand-in for companies that never tag it: pre-tax income + interest
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+        "InterestExpense", "InterestExpenseDebt", "InterestAndDebtExpense",
+        # Debt
+        "DebtAndCapitalLeaseObligations", "DebtLongtermAndShorttermCombinedAmount",
+        "LongTermDebtAndCapitalLeaseObligations", "LongTermDebtAndCapitalLeaseObligationsCurrent",
+        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "DebtCurrent",
+        "CapitalLeaseObligations", "CapitalLeaseObligationsCurrent", "CapitalLeaseObligationsNoncurrent",
+        "LongTermLineOfCredit", "LineOfCredit", "LinesOfCreditCurrent",
+        "LineOfCreditFacilityAmountOutstanding",
+        "NotesPayable", "NotesPayableCurrent", "LongTermNotesPayable",
+        "ConvertibleNotesPayable", "ConvertibleNotesPayableCurrent", "ConvertibleLongTermNotesPayable",
+        "ConvertibleDebt", "ConvertibleDebtNoncurrent",
+        "SeniorNotes", "SeniorLongTermNotes", "CommercialPaper",
+        "SecuredDebt", "UnsecuredDebt", "SecuredLongTermDebt", "UnsecuredLongTermDebt",
+        "OtherLongTermDebt", "OtherLongTermDebtNoncurrent",
+        "LoansPayable", "LongTermLoansPayable", "NotesAndLoansPayable",
+        "SubordinatedDebt", "DebtInstrumentCarryingAmount", "OtherBorrowings",
+        # Cash and short-term investments reported as one figure
+        "CashCashEquivalentsAndShortTermInvestments",
     },
     "dei": {"EntityCommonStockSharesOutstanding"},
 }
@@ -168,3 +215,62 @@ def company_metadata(cik: int) -> dict:
     return {"cik": cik, "name": c.name, "sic": c.sic, "sicDescription": c.industry,
             "tickers": list(c.tickers or []), "exchanges": [],
             "addresses": {"business": {"stateOrCountry": getattr(addr, "state_or_country", None)}}}
+
+
+# --- Share counts for companies with more than one share class ------------------
+#
+# SEC's companyfacts file only carries facts without dimensions. A company with
+# Class A and Class B shares reports its cover-page share count per class (a
+# dimension), so companyfacts has no current count for it at all. For those
+# companies we read the cover page of the latest 10-K/10-Q with edgartools and
+# add up the classes.
+
+def sum_cover_shares(facts: list[dict]):
+    """Total shares outstanding from one filing's XBRL facts (edgartools dicts).
+
+    Uses the latest date given. If counts are given per share class, adds the
+    classes; otherwise takes the single total. Returns (total, date) or None.
+    """
+    from datetime import date as _date
+
+    rows = []
+    for f in facts:
+        concept = str(f.get("concept", "")).replace("_", ":")
+        if not concept.endswith("EntityCommonStockSharesOutstanding"):
+            continue
+        when = f.get("period_instant") or f.get("period_end")
+        value = f.get("numeric_value", f.get("value"))
+        if when is None or value in (None, ""):
+            continue
+        when = when if isinstance(when, _date) else _date.fromisoformat(str(when)[:10])
+        dims = tuple(sorted((k, str(v)) for k, v in f.items() if k.startswith("dim_") and v))
+        rows.append((when, dims, _to_decimal(value)))
+    if not rows:
+        return None
+    latest = max(r[0] for r in rows)
+    on_date = {(dims): v for when, dims, v in rows if when == latest}   # dedupe repeats
+    per_class = [v for dims, v in on_date.items() if dims]
+    total = sum(per_class, Decimal(0)) if per_class else on_date.get(())
+    return (total, latest) if total is not None else None
+
+
+def cover_page_shares(cik: int):
+    """(total shares, as-of date, filing date, accession, form) from the latest
+    annual or quarterly report, or None. Needs SEC access (edgar.set_identity)."""
+    from edgar import Company
+
+    filings = Company(cik).get_filings(form=["10-K", "10-Q", "20-F", "40-F"], amendments=False)
+    filing = filings.latest() if filings is not None else None
+    if filing is None:
+        return None
+    xbrl = filing.xbrl()
+    if xbrl is None:
+        return None
+    got = sum_cover_shares(xbrl.facts.get_facts())
+    if got is None:
+        return None
+    total, when = got
+    filed = filing.filing_date
+    if not isinstance(filed, date):
+        filed = date.fromisoformat(str(filed)[:10])
+    return total, when, filed, filing.accession_no, filing.form

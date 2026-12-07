@@ -14,6 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from . import measures, store
+from .tickers import common_tickers
 
 TWO_THIRDS = Decimal(2) / Decimal(3)
 
@@ -62,28 +63,41 @@ def load_prices_csv(path: str | Path) -> dict[str, Price]:
 
 
 def _company(con, cik):
-    r = con.execute("SELECT name, sic, tickers, state_country FROM companies WHERE cik = ?",
-                    [cik]).fetchone()
+    r = store.one(con.execute("SELECT name, sic, tickers, state_country FROM companies WHERE cik = ?",
+                    [cik]))
     return r or (None, None, "", None)
 
 
-def run(con, as_of: date, prices: dict[str, Price], settings: Settings | None = None) -> list[Row]:
+def run(con, as_of: date, prices: dict[str, Price], settings: Settings | None = None,
+        unvalued: list | None = None) -> list[Row]:
+    """Companies passing the test. If `unvalued` is a list, companies that had a
+    price but could not be valued are appended to it as (cik, name, ticker, reason)."""
     s = settings or Settings()
     rows: list[Row] = []
     for cik in store.ciks_with_balance_sheet(con, as_of):
         name, sic, tickers, country = _company(con, cik)
         if sic is not None and s.exclude_sic[0] <= sic <= s.exclude_sic[1]:
             continue
-        ticker = next((t for t in (tickers or "").split(",") if t.upper() in prices), None)
+        ticker = next((t for t in common_tickers(tickers) if t.upper() in prices), None)
         if ticker is None:
             continue
         m = measures.compute(con, cik, as_of)
-        if m.period_end is None or m.shares is None:
+        if m.period_end is None:
+            continue
+        if m.shares is None:
+            if unvalued is not None and as_of - m.filed <= timedelta(days=s.max_balance_sheet_age_days):
+                reason = (f"share count last reported {m.shares_stale_since}, older than the "
+                          f"{m.period_end} balance sheet" if m.shares_stale_since else "no share count")
+                unvalued.append((cik, name or str(cik), ticker, reason))
             continue
         if as_of - m.filed > timedelta(days=s.max_balance_sheet_age_days):
             continue  # stale balance sheet: the company may no longer be filing
 
         p = prices[ticker.upper()]
+        if p.avg_daily_dollar_volume is not None and p.avg_daily_dollar_volume == 0:
+            if unvalued is not None:   # e.g. Sinovac: halted since 2019, the 'price' is years old
+                unvalued.append((cik, name or str(cik), ticker, "no trades in the last month (halted?)"))
+            continue
         cap = p.price * m.shares
         if cap < s.min_market_cap:
             continue
@@ -128,7 +142,8 @@ def _money(x: Decimal | None) -> str:
     return f"${x / Decimal(1_000_000):,.1f}M"
 
 
-def to_markdown(rows: list[Row], as_of: date) -> str:
+def to_markdown(rows: list[Row], as_of: date, unvalued: list | None = None,
+                missing_prices: int = 0) -> str:
     out = [f"# Asset-bargain screen as of {as_of}", "",
            f"{len(rows)} {'company' if len(rows) == 1 else 'companies'} at or below 2/3 of NCAV "
            "or below net cash. Flags are warnings, not exclusions.", "",
@@ -141,4 +156,14 @@ def to_markdown(rows: list[Row], as_of: date) -> str:
         out.append(f"| {i} | {r.name} | {r.ticker} | {_money(r.market_cap)} | {_money(r.ncav)} | "
                    f"{_money(r.net_cash)} | {ratio} | {r.passes} | {r.period_end} (filed {r.filed}) | "
                    f"{'; '.join(r.flags)} |")
+    if missing_prices:
+        out += ["", f"**{missing_prices:,} candidate tickers got no price** (delisted, or the price "
+                "source refused). Run `python -m quantin screen` again: it fetches only the missing ones."]
+    if unvalued:
+        out += ["", "## Could not value", "",
+                "These had a price and a recent balance sheet but no up-to-date share count, so their "
+                "market value is unknown. Usually a company with several share classes. They are left "
+                "out above, not judged cheap or dear.", "",
+                "| Company | Ticker | Why |", "|---|---|---|"]
+        out += [f"| {n} | {t} | {why} |" for _, n, t, why in unvalued]
     return "\n".join(out) + "\n"

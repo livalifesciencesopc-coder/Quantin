@@ -13,7 +13,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import casefile, decisions, edgar_source, measures, prices, screen, store
+from . import casefile, decisions, edgar_source, filings, measures, prices, screen, sharadar, store, tickers
 
 DATA = Path("data")
 OUT = Path("output")
@@ -31,6 +31,16 @@ def _identity(args, required: bool = True) -> str:
 
 
 def cmd_download(args):
+    if args.filings:
+        target = edgar_source.submissions_dir()
+        if target.exists() and any(target.glob("*.json")) and not args.refresh:
+            print(f"{target} already has data; use --refresh to download again")
+            return
+        print("Downloading the SEC filings index with edgartools "
+              "(every filing by every company; about 5 GB unpacked, can take an hour)...")
+        edgar_source.download(_identity(args), filings=True)
+        print("Download done.")
+        return
     target = edgar_source.facts_dir()
     if target.exists() and any(target.glob("*.json")) and not args.refresh:
         print(f"{target} already has data; use --refresh to download again")
@@ -42,23 +52,82 @@ def cmd_download(args):
 
 def cmd_load(args):
     con = store.connect(args.db)
+    if args.filings:
+        d = edgar_source.submissions_dir()
+        if not d.exists():
+            raise SystemExit("No filings index yet. Run: python -m quantin download --filings")
+        ciks = [r[0] for r in con.execute("SELECT DISTINCT cik FROM facts ORDER BY cik").fetchall()]
+        print(f"Loading the filings index for {len(ciks):,} companies (a few minutes)...")
+        found, n = filings.load(con, d, ciks)
+        print(f"Loaded {n:,} filings for {found:,} companies.")
+        return
     decisions.init(con)
     n = edgar_source.load_dir(con, edgar_source.facts_dir(), limit=args.limit)
     c = edgar_source.load_tickers(con)
     print(f"Loaded {n:,} facts and {c:,} companies with tickers.")
 
 
+def cmd_export(args):
+    """Write the filings index as compact Parquet files (for analysis elsewhere)."""
+    con = store.connect(args.db)
+    DATA.mkdir(exist_ok=True)
+    for table in ("filings", "entities"):
+        out = DATA / f"{table}.parquet"
+        con.execute(f"COPY {table} TO '{out}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+        n = con.execute(f"SELECT count(*) FROM {table}").fetchall()[0][0]
+        print(f"Wrote {out} ({n:,} rows, {out.stat().st_size / 1e6:.0f} MB)")
+
+
+def cmd_sharadar(args):
+    """Convert the downloaded Sharadar zips to Parquet and register views in the database."""
+    d = sharadar.directory(DATA)
+    print(f"Converting Sharadar files in {d} (the price file takes a few minutes)...")
+    for name, n in sharadar.convert(d).items():
+        print(f"  {name}: " + ("already converted" if n < 0 else f"{n:,} rows"))
+    con = store.connect(args.db)
+    sharadar.register(con, d)
+    n, dl, ck = con.execute("SELECT count(*), count(*) FILTER (WHERE delisted), count(cik) "
+                            "FROM sharadar_tickers").fetchall()[0]
+    lo, hi = con.execute("SELECT min(date), max(date) FROM sharadar_prices").fetchall()[0]
+    print(f"Registered: {n:,} stocks ({dl:,} delisted, {ck:,} with a CIK); prices {lo} to {hi}.")
+
+
 def candidates(con, as_of: date) -> list[str]:
     """Tickers worth pricing: positive NCAV or net cash, so they could pass."""
     out = []
     for cik in store.ciks_with_balance_sheet(con, as_of):
-        r = con.execute("SELECT tickers FROM companies WHERE cik = ?", [cik]).fetchone()
+        r = store.one(con.execute("SELECT tickers FROM companies WHERE cik = ?", [cik]))
         if not r or not r[0]:
             continue
         m = measures.compute(con, cik, as_of)
         if (m.ncav and m.ncav > 0) or (m.net_cash and m.net_cash > 0):
-            out.extend(t for t in r[0].split(",") if t)
+            t = tickers.primary(r[0])           # the common stock only, not warrants or units
+            if t:
+                out.append(t)
     return sorted(set(out))
+
+
+def fill_share_counts(con, unvalued) -> int:
+    """For companies with no current share count (usually several share classes),
+    read the cover page of their latest filing and save the total as a fact."""
+    added = 0
+    for i, (cik, name, ticker, _) in enumerate(unvalued, 1):
+        try:
+            got = edgar_source.cover_page_shares(cik)
+        except Exception as e:
+            print(f"  could not read cover page for {ticker}: {e}")
+            continue
+        if got is None:
+            continue
+        total, when, filed, accession, form = got
+        store.insert_facts(con, [store.Fact(
+            cik=cik, taxonomy="quantin", tag=measures.ALL_CLASSES_TAG, unit="shares",
+            period_start=None, period_end=when, value=total, form=form, fy=None, fp="",
+            accession=accession, filed=filed)])
+        added += 1
+        if i % 10 == 0:
+            print(f"  cover pages {i}/{len(unvalued)}")
+    return added
 
 
 def enrich(con, ciks: list[int]) -> None:
@@ -72,10 +141,10 @@ def enrich(con, ciks: list[int]) -> None:
             print(f"  company details {i}/{len(todo)}")
 
 
-def write_outputs(con, rows, as_of, price_map, top: int) -> Path:
+def write_outputs(con, rows, as_of, price_map, top: int, unvalued=None, missing_prices: int = 0) -> Path:
     OUT.mkdir(exist_ok=True)
     md = OUT / f"screen-{as_of}.md"
-    md.write_text(screen.to_markdown(rows, as_of))
+    md.write_text(screen.to_markdown(rows, as_of, unvalued, missing_prices))
     with open(OUT / f"screen-{as_of}.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["cik", "name", "ticker", "market_cap", "ncav", "net_cash", "price_to_ncav",
@@ -98,23 +167,32 @@ def cmd_screen(args):
     if args.prices:
         price_path = Path(args.prices)
     else:
-        tickers = candidates(con, as_of)
+        wanted = candidates(con, as_of)
         price_path = DATA / f"prices-{as_of}.csv"
-        print(f"Fetching prices for {len(tickers):,} candidate tickers...")
-        got = prices.fetch_to_csv(tickers, price_path)
+        print(f"Fetching prices for {len(wanted):,} candidate tickers...")
+        got = prices.fetch_to_csv(wanted, price_path)
         print(f"  got {got:,} prices")
     price_map = screen.load_prices_csv(price_path)
+    missing_prices = len(set(wanted) - set(price_map)) if not args.prices else 0
 
-    rows = screen.run(con, as_of, price_map)
+    unvalued: list = []
+    rows = screen.run(con, as_of, price_map, unvalued=unvalued)
     ident = _identity(args, required=False)
     if ident:
         edgar_source.configure(ident)
+        if unvalued:
+            print(f"Reading share counts from the latest filing for {len(unvalued)} companies "
+                  "with several share classes...")
+            print(f"  got {fill_share_counts(con, unvalued)}")
+            unvalued = []
+            rows = screen.run(con, as_of, price_map, unvalued=unvalued)
         print(f"Fetching industry codes for {len(rows)} passing companies...")
         enrich(con, [r.cik for r in rows])
-        rows = screen.run(con, as_of, price_map)   # re-run so banks and funds drop out
+        unvalued = []
+        rows = screen.run(con, as_of, price_map, unvalued=unvalued)   # re-run so banks and funds drop out
     else:
         print("No SEC identity set: banks and funds can't be excluded until industry codes are fetched.")
-    md = write_outputs(con, rows, as_of, price_map, args.top)
+    md = write_outputs(con, rows, as_of, price_map, args.top, unvalued, missing_prices)
     print(f"{len(rows)} companies pass. Table: {md}; case files: {OUT / 'cases'}")
 
 
@@ -131,9 +209,16 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     d = sub.add_parser("download"); d.add_argument("--refresh", action="store_true")
+    d.add_argument("--filings", action="store_true",
+                   help="download the filings index (submissions) for the history study")
     d.set_defaults(fn=cmd_download)
     l = sub.add_parser("load"); l.add_argument("--limit", type=int)
+    l.add_argument("--filings", action="store_true",
+                   help="load the downloaded filings index instead of the financial facts")
     l.set_defaults(fn=cmd_load)
+    e = sub.add_parser("export"); e.set_defaults(fn=cmd_export)
+    sh = sub.add_parser("sharadar", help="convert downloaded Sharadar price files and register them")
+    sh.set_defaults(fn=cmd_sharadar)
     s = sub.add_parser("screen")
     s.add_argument("--as-of"); s.add_argument("--prices", help="CSV: ticker,price,avg_daily_dollar_volume")
     s.add_argument("--top", type=int, default=20)

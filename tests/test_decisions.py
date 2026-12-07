@@ -45,7 +45,7 @@ def test_cannot_settle_twice(con):
 
 
 @pytest.mark.parametrize("bad, msg", [
-    (dict(thesis=THESIS + " One more. And another."), "five sentences"),
+    (dict(thesis="   "), "written thesis"),
     (dict(sell_conditions="  "), "sell conditions"),
     (dict(buy_below=None), "buy-below"),
     (dict(verdict="maybe"), "verdict"),

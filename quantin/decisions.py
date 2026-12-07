@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS decisions (
     price_at_decision  DECIMAL(18, 4),
     conservative_value DECIMAL(18, 4),      -- per share
     buy_below          DECIMAL(18, 4),      -- per share
-    thesis             VARCHAR NOT NULL,    -- five sentences
+    thesis             VARCHAR NOT NULL,
     sell_conditions    VARCHAR NOT NULL,    -- written before buying
     p_survives         DOUBLE,              -- outcome probabilities, 24 months
     p_not_diluted      DOUBLE,
@@ -76,9 +76,8 @@ def _check(d: Decision) -> None:
         raise ValueError(f"verdict must be one of {sorted(VERDICTS)}")
     if d.action not in ACTIONS:
         raise ValueError(f"action must be one of {sorted(ACTIONS)}")
-    sentences = [s for s in d.thesis.replace("\n", " ").split(".") if s.strip()]
-    if not 1 <= len(sentences) <= 5:
-        raise ValueError("thesis must be at most five sentences; if it needs more, the verdict is pass")
+    if not d.thesis.strip():
+        raise ValueError("a decision needs a written thesis")
     if not d.sell_conditions.strip():
         raise ValueError("sell conditions must be written before deciding")
     if d.verdict == "buy_below" and (d.buy_below is None or d.conservative_value is None):
@@ -100,7 +99,7 @@ def record(con, d: Decision) -> int:
          d.buy_below, d.thesis.strip(), d.sell_conditions.strip(), p.get("survives"),
          p.get("not_diluted"), p.get("value_held"), p.get("profitable"), d.action,
          d.rulebook_version, d.model, d.decided_on + OUTCOME_HORIZON],
-    ).fetchone()[0]
+    ).fetchall()[0][0]
 
 
 def due_for_settlement(con, today: date) -> list[tuple]:
@@ -113,7 +112,7 @@ def due_for_settlement(con, today: date) -> list[tuple]:
 
 def settle(con, decision_id: int, settled_on: date, *, survived=None, not_diluted=None,
            value_held=None, profitable=None, price_return=None, lesson=None) -> None:
-    already = con.execute("SELECT 1 FROM settlements WHERE decision_id = ?", [decision_id]).fetchone()
+    already = con.execute("SELECT 1 FROM settlements WHERE decision_id = ?", [decision_id]).fetchall()
     if already:
         raise ValueError(f"decision {decision_id} is already settled; the log is append-only")
     con.execute("INSERT INTO settlements VALUES (?,?,?,?,?,?,?,?)",
@@ -129,6 +128,6 @@ def brier_scores(con) -> dict[str, float | None]:
         r = con.execute(
             f"""SELECT avg(power(d.{p_col} - CAST(s.{o_col} AS DOUBLE), 2)), count(*)
                 FROM decisions d JOIN settlements s ON s.decision_id = d.id
-                WHERE d.{p_col} IS NOT NULL AND s.{o_col} IS NOT NULL""").fetchone()
+                WHERE d.{p_col} IS NOT NULL AND s.{o_col} IS NOT NULL""").fetchall()[0]
         out[o_col] = r[0] if r[1] else None
     return out

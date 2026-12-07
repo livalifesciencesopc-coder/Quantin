@@ -13,6 +13,10 @@ from decimal import Decimal
 from . import store
 
 ZERO = Decimal(0)
+# Quantin's own fact: cover-page shares summed over every share class.
+ALL_CLASSES_TAG = "SharesOutstandingAllClasses"
+# A share count may be at most this much older than the balance sheet.
+SHARES_MAX_LAG_DAYS = 31
 
 CASH_TAGS = ["CashAndCashEquivalentsAtCarryingValue",
              "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
@@ -38,6 +42,7 @@ class Measures:
     debt: Decimal = ZERO
     shares: Decimal | None = None
     shares_2y_ago: Decimal | None = None
+    shares_stale_since: date | None = None
     operating_cash_flow_fy: Decimal | None = None
     revenue_fy: Decimal | None = None
     notes: list[str] = field(default_factory=list)
@@ -127,19 +132,36 @@ def compute(con, cik: int, as_of: date) -> Measures:
     _, short_borrow = _first(con, cik, ["ShortTermBorrowings"], as_of, pe)
     m.debt += short_borrow or ZERO
 
-    # Shares: the cover-page count is the most current; fall back to the balance sheet.
-    r = store.latest_instant(con, cik, "EntityCommonStockSharesOutstanding", as_of,
-                             unit="shares", taxonomy="dei")
-    if r is None:
-        r = store.latest_instant(con, cik, "CommonStockSharesOutstanding", as_of, unit="shares")
+    # Shares: take the freshest of the cover-page count (dei), Quantin's own
+    # all-classes count (summed from the filing's XBRL for companies with more
+    # than one share class), and the balance-sheet count. SEC's companyfacts
+    # leaves out per-class cover-page counts, so a dual-class company can have
+    # only a years-old single number there. A count older than the balance
+    # sheet is not used: a wrong share count makes the market value wrong.
+    options = []
+    for tag, tax, note in (("EntityCommonStockSharesOutstanding", "dei", None),
+                           (ALL_CLASSES_TAG, "quantin", "shares summed across share classes"),
+                           ("CommonStockSharesOutstanding", None, "shares from balance sheet, not cover page")):
+        r = store.latest_instant(con, cik, tag, as_of, unit="shares", taxonomy=tax)
         if r is not None:
-            m.notes.append("shares from balance sheet, not cover page")
-    if r is not None:
-        m.shares = r[0]
-        past = store.instant_on_or_before(con, cik, "EntityCommonStockSharesOutstanding", as_of,
-                                          r[1] - timedelta(days=700), "shares")
-        if past is not None and r[1] - past[1] <= timedelta(days=800):
-            m.shares_2y_ago = past[0]
+            options.append((r[1], tag != ALL_CLASSES_TAG, r, note))
+    if options:
+        # Freshest date wins; on a tie the all-classes sum wins.
+        _, _, r, note = max(options, key=lambda o: (o[0], not o[1]))
+        if r[1] < pe - timedelta(days=SHARES_MAX_LAG_DAYS):
+            m.shares_stale_since = r[1]
+            m.notes.append(f"share count is from {r[1]}, older than the balance sheet; "
+                           "often means several share classes")
+        else:
+            m.shares = r[0]
+            if note:
+                m.notes.append(note)
+            past = store.instant_on_or_before(con, cik, "EntityCommonStockSharesOutstanding", as_of,
+                                              r[1] - timedelta(days=700), "shares")
+            if past is not None and r[1] - past[1] <= timedelta(days=800):
+                m.shares_2y_ago = past[0]
+    else:
+        m.notes.append("no share count reported")
 
     ocf = store.latest_annual_duration(con, cik, "NetCashProvidedByUsedInOperatingActivities", as_of)
     if ocf is not None:

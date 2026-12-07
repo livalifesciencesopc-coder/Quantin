@@ -48,7 +48,7 @@ def test_load_and_screen_from_files(workspace):
     case = (workspace / "output" / "cases" / "2024-06-01-CHP.md").read_text()
     assert "**$80.00M**" in case            # NCAV = 100 - 20
     assert "$8.0000 per share" in case
-    assert "five sentences" in case
+    assert "## 6. The thesis" in case
 
     con = store.connect(workspace / "quantin.duckdb")
     assert con.execute("SELECT count(*) FROM decisions").fetchone()[0] == 0

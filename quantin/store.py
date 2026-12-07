@@ -69,6 +69,16 @@ class Fact:
     filed: date
 
 
+
+def one(cursor):
+    """First row or None, reading the result to the end.
+
+    DuckDB 2.0 refuses any further work on a connection while a result is only
+    partly read, so `.fetchone()` must never be used on a shared connection.
+    """
+    rows = cursor.fetchall()
+    return rows[0] if rows else None
+
 def connect(path: str | Path = "quantin.duckdb") -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(path))
     con.execute(SCHEMA)
@@ -259,7 +269,7 @@ def latest_instant(con, cik: int, tag: str, as_of: date, unit: str = "USD",
         sql += " AND period_end = ?"
         params.append(period_end)
     sql += " ORDER BY period_end DESC, filed DESC, accession DESC LIMIT 1"
-    return con.execute(sql, params).fetchone()
+    return one(con.execute(sql, params))
 
 
 def latest_annual_duration(con, cik: int, tag: str, as_of: date, unit: str = "USD"):
@@ -267,7 +277,7 @@ def latest_annual_duration(con, cik: int, tag: str, as_of: date, unit: str = "US
 
     Returns (value, period_start, period_end, filed) or None.
     """
-    return con.execute(
+    return one(con.execute(
         """
         SELECT value, period_start, period_end, filed FROM facts
         WHERE cik = ? AND tag = ? AND unit = ? AND period_start IS NOT NULL
@@ -276,12 +286,12 @@ def latest_annual_duration(con, cik: int, tag: str, as_of: date, unit: str = "US
         ORDER BY period_end DESC, filed DESC, accession DESC LIMIT 1
         """,
         [cik, tag, unit, as_of],
-    ).fetchone()
+    ))
 
 
 def instant_on_or_before(con, cik: int, tag: str, as_of: date, latest_end: date, unit: str):
     """Most recent instant value with period_end <= latest_end, knowable on as_of."""
-    return con.execute(
+    return one(con.execute(
         """
         SELECT value, period_end, filed FROM facts
         WHERE cik = ? AND tag = ? AND unit = ? AND period_start IS NULL
@@ -289,7 +299,7 @@ def instant_on_or_before(con, cik: int, tag: str, as_of: date, latest_end: date,
         ORDER BY period_end DESC, filed DESC LIMIT 1
         """,
         [cik, tag, unit, as_of, latest_end],
-    ).fetchone()
+    ))
 
 
 def ciks_with_balance_sheet(con, as_of: date) -> list[int]:

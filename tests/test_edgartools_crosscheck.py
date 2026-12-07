@@ -88,4 +88,5 @@ def test_every_tag_the_code_uses_is_loaded():
     src = "".join((Path(quantin.__file__).parent / f).read_text() for f in ("measures.py", "screen.py"))
     used = {t for t in re.findall(r'"([A-Z][A-Za-z]{12,})"', src)}
     needed = edgar_source.NEEDED_TAGS["us-gaap"] | edgar_source.NEEDED_TAGS["dei"]
-    assert used - needed == set()
+    from quantin import measures
+    assert used - needed == {measures.ALL_CLASSES_TAG}   # Quantin's own fact, not an SEC tag
