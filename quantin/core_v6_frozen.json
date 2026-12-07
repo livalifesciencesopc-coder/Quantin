@@ -1,0 +1,15 @@
+{
+  "name": "core v6",
+  "frozen_on": "2026-12-02T14:30+05:30",
+  "universe_largest": 100,
+  "roc_min": 0.30,
+  "roc_years": 5,
+  "roc_rule": "every year",
+  "cash_rule": true,
+  "net_debt_max_x_ebit": 2.0,
+  "exclude_capital_heavy": true,
+  "weights": "market value",
+  "sell_after_failed_checks": 4,
+  "gamble_rule": true,
+  "check_months": [3, 9]
+}

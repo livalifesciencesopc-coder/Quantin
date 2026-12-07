@@ -202,6 +202,34 @@ def cmd_run(args):
     cmd_screen(args)
 
 
+def cmd_check(args):
+    """Show what the frozen core rule holds, building any due check that has no screen yet."""
+    import subprocess
+    from datetime import date as _d
+    from . import core
+    end = args.as_of or core.latest_price_date()
+    for y in range(2012, int(end[:4]) + 1):
+        for md in ("03-31", "09-30"):
+            d = f"{y}-{md}"
+            if d <= end and not (core.SCREENS / d / "key.csv").exists():
+                print(f"Building the screen for the {d} check...")
+                subprocess.run([sys.executable, "research/sandbox/build_screen.py", d, "--v3", f"--out={core.SCREENS}"], check=True)
+    ar = core.build(end); c = core.run(ar)[-1]
+    print(f"Core rule v6 (frozen). Last check {c['date']}; prices to {end}.")
+    print(f"Bought: {', '.join(c['bought']) or 'nothing'}. Sold: {', '.join(c['sold']) or 'nothing'}.")
+    for t, w in sorted(c["weights"].items(), key=lambda kv: -kv[1]):
+        s = "passes" if c["passes"][t] else ("gamble rule" if c["failed_in_row"][t] == 0 else f"failed {c['failed_in_row'][t]} in a row")
+        print(f"  {t:6s} {w:6.1%}  {str(ar.names.get(t, ''))[:36]:36s} {s}")
+
+
+def cmd_paper(args):
+    """Update the paper portfolio to the latest prices and write the report."""
+    from . import paper
+    out = paper.update(args.as_of)
+    print(out.read_text())
+    print(f"Report saved to {out}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="quantin")
     p.add_argument("--db", default="quantin.duckdb")
@@ -227,6 +255,11 @@ def main(argv=None):
     r.add_argument("--refresh", action="store_true"); r.add_argument("--limit", type=int)
     r.add_argument("--as-of"); r.add_argument("--prices"); r.add_argument("--top", type=int, default=20)
     r.set_defaults(fn=cmd_run)
+
+    ck = sub.add_parser("check", help="what the frozen core rule holds now")
+    ck.add_argument("--as-of"); ck.set_defaults(fn=cmd_check)
+    pp = sub.add_parser("paper", help="update the paper portfolio and write the weekly report")
+    pp.add_argument("--as-of"); pp.set_defaults(fn=cmd_paper)
 
     args = p.parse_args(argv)
     args.fn(args)

@@ -1,5 +1,26 @@
 # Quantin
 
+## What it does now (December 2026)
+
+1. **Core rule (frozen v6).** Holds the largest US non-financial companies that have earned
+   30%+ on their capital in each of the last five years, with low debt and profits that turn
+   into cash, weighted by market value. Checked every 31 March and 30 September; a holding is
+   sold only after failing four checks in a row. Rule: `quantin/core.py`, numbers locked in
+   `quantin/core_v6_frozen.json`. Tested 2012-2023 (19.9% a year vs the S&P's 13.0%) and once on
+   unseen 2024-26 (21.3% vs 17.9%). See plan/core-v6-rules.md in the project.
+2. **Paper portfolio.** The rule run forward with weekly deposits, next to the S&P 500 and the
+   100 largest companies with no screen. No real money. Record in `paper/` (kept in git).
+
+```bash
+python -m quantin check     # what the rule holds now
+python -m quantin paper     # update the paper portfolio and write paper/reports/<date>.md
+python -m pytest -q tests/test_core.py   # the rule is unchanged and reproduces its results
+```
+
+Research behind every decision is in `research/` (kept as it was run).
+
+## Earlier: asset-bargain screen (November 2026)
+
 Finds US-listed companies trading at or below 2/3 of net current asset value
 (NCAV), or below net cash. Partnership-era Buffett and Graham style: buy
 assets at a discount, hold for years, decide each case by hand.
