@@ -230,6 +230,14 @@ def cmd_paper(args):
     print(f"Report saved to {out}")
 
 
+
+def cmd_refresh(args):
+    """Download fresh data and update the paper portfolio (run on the Mac)."""
+    from . import refresh
+    out = refresh.main(accounts_too=args.accounts, skip_download=args.skip_download)
+    print(out.read_text())
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="quantin")
     p.add_argument("--db", default="quantin.duckdb")
@@ -260,6 +268,11 @@ def main(argv=None):
     ck.add_argument("--as-of"); ck.set_defaults(fn=cmd_check)
     pp = sub.add_parser("paper", help="update the paper portfolio and write the weekly report")
     pp.add_argument("--as-of"); pp.set_defaults(fn=cmd_paper)
+
+    rf = sub.add_parser("refresh", help="download fresh data, then update the paper portfolio")
+    rf.add_argument("--accounts", action="store_true", help="also refresh SEC accounts and build due check screens")
+    rf.add_argument("--skip-download", action="store_true", help="rebuild from the files already downloaded")
+    rf.set_defaults(fn=cmd_refresh)
 
     args = p.parse_args(argv)
     args.fn(args)

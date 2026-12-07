@@ -1,0 +1,119 @@
+"""Keep Quantin's data current, then update the paper portfolio.
+
+Runs on the Mac (it needs the internet). Steps:
+  1. Sharadar: download the full price, ticker and corporate-action files (about 1 GB) and convert them.
+  2. Rebuild the derived price files the rule reads (data/_work/px_live.parquet, monthly_sep.parquet).
+  3. S&P 500 with dividends (SPY) from yfinance.
+  4. Paper portfolio update and report; the paper record is committed to git.
+With --accounts (needed before each 31 March / 30 September check): new SEC filings, the
+yearly-accounts panel and the check screen. Each step logs to logs/refresh.log.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import platform
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import duckdb
+
+LOG = Path("logs/refresh.log")
+
+
+def log(msg: str) -> None:
+    LOG.parent.mkdir(exist_ok=True)
+    line = f"{dt.datetime.now():%Y-%m-%d %H:%M} {msg}"
+    print(line, flush=True)
+    with open(LOG, "a") as fh: fh.write(line + "\n")
+
+
+def run(cmd: list[str]) -> None:
+    log("  $ " + " ".join(cmd))
+    subprocess.run(cmd, check=True)
+
+
+def sharadar() -> None:
+    from . import sharadar as sh
+    run([sys.executable, "scripts/sharadar_download.py", "tickers", "actions", "stocks"])
+    for name, n in sh.convert(sh.directory("data")).items():
+        log(f"  {name}: " + ("unchanged" if n < 0 else f"{n:,} rows"))
+
+
+def derived() -> None:
+    con = duckdb.connect(); con.execute("SET preserve_insertion_order=false")
+    w = Path("data/_work"); w.mkdir(exist_ok=True)
+    con.execute(f"""COPY (SELECT ticker, date, closeunadj, closeadj FROM 'data/sharadar/stocks.parquet' WHERE date >= DATE '2011-01-01')
+      TO '{w}/px_live.parquet.part' (FORMAT PARQUET)""")
+    con.execute(f"""COPY (WITH r AS (SELECT ticker, date, closeadj, closeunadj, close, volume,
+          closeadj / lag(closeadj) OVER (PARTITION BY ticker ORDER BY date) - 1 ret FROM 'data/sharadar/stocks.parquet' WHERE closeadj > 0)
+      SELECT ticker, date_trunc('month', date)::DATE m, max(date) last_day, arg_max(closeadj, date) adj, arg_max(closeunadj, date) px,
+             max(closeadj) hi, sum(close * volume) dollar_volume, sum(ret * ret) ssq, count(*) nd FROM r GROUP BY 1, 2)
+      TO '{w}/monthly_sep.parquet.part' (FORMAT PARQUET)""")
+    for f in ("px_live", "monthly_sep"):
+        (w / f"{f}.parquet.part").replace(w / f"{f}.parquet")
+    last = con.execute(f"SELECT max(date) FROM '{w}/px_live.parquet'").fetchone()[0]
+    log(f"  prices now run to {last}")
+
+
+def spy() -> None:
+    import yfinance as yf
+    out = Path("data/reference/spy_full.csv"); tmp = out.with_suffix(".part")
+    df = yf.download("SPY", start="1993-01-01", auto_adjust=True, progress=False)
+    if df is None or len(df) < 5000:
+        raise RuntimeError("SPY download came back empty or short; kept the old file")
+    df.to_csv(tmp); tmp.replace(out)
+    log(f"  SPY to {df.index.max().date()}")
+
+
+def accounts() -> None:
+    """New SEC filings -> yearly accounts -> the screens for any due check. Before each check."""
+    from . import core
+    run([sys.executable, "-m", "quantin", "download", "--refresh"])
+    run([sys.executable, "-m", "quantin", "load"])
+    for s in ("research/first_pass/earnings_panel.py", "research/first_pass/doors.py", "research/sandbox/build_fin.py"):
+        run([sys.executable, s])
+    today = dt.date.today().isoformat()
+    for y in range(2012, int(today[:4]) + 1):
+        for md in ("03-31", "09-30"):
+            d = f"{y}-{md}"
+            if d <= today and not (core.SCREENS / d / "key.csv").exists():
+                run([sys.executable, "research/sandbox/build_screen.py", d, "--v3", f"--out={core.SCREENS}"])
+
+
+def commit_paper(report: Path) -> None:
+    try:
+        subprocess.run(["git", "add", "paper"], check=True, capture_output=True)
+        r = subprocess.run(["git", "commit", "-q", "-m", f"Paper portfolio update {report.stem}"], capture_output=True, text=True)
+        log("  paper record committed" if r.returncode == 0 else "  paper record: nothing new to commit")
+    except Exception as e:
+        log(f"  could not commit the paper record: {e}")
+
+
+def notify(title: str, text: str) -> None:
+    if platform.system() == "Darwin":
+        subprocess.run(["osascript", "-e", f'display notification "{text}" with title "{title}"'], capture_output=True)
+
+
+def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
+    from . import paper
+    t0 = time.time(); log("Refresh started")
+    try:
+        if not skip_download:
+            log("1/4 Sharadar prices"); sharadar()
+        log("2/4 Derived price files"); derived()
+        log("3/4 S&P 500"); 
+        try: spy()
+        except Exception as e: log(f"  SPY failed, using the old file: {e}")
+        if accounts_too:
+            log("   SEC accounts and check screens"); accounts()
+        log("4/4 Paper portfolio"); report = paper.update()
+        commit_paper(report)
+        first = report.read_text().splitlines()
+        line = next((l for l in first if l.startswith("| Core rule")), "")
+        log(f"Done in {time.time() - t0:.0f}s. Report: {report}")
+        notify("Quantin updated", line.replace("|", " ").strip()[:120] or f"Report {report.name}")
+        return report
+    except Exception as e:
+        log(f"FAILED: {e}"); notify("Quantin refresh failed", str(e)[:120]); raise

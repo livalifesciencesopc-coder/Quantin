@@ -11,3 +11,4 @@ sharadar_key.txt
 anthropic_key.txt
 .tmp/
 Claude outputs/
+logs/

@@ -37,6 +37,7 @@ import pandas as pd
 FROZEN_FILE = Path(__file__).with_name("core_v6_frozen.json")
 FROZEN = json.loads(FROZEN_FILE.read_text())
 SCREENS = Path("data/sandbox_v4")
+PRICES = "data/_work/px_live.parquet" if Path("data/_work/px_live.parquet").exists() else "data/_work/px_v3.parquet"  # rebuilt by `quantin refresh`
 CAPITAL = ["Steel", "Aluminum", "Copper", "Gold", "Other Industrial Metals & Mining", "Other Precious Metals & Mining",
            "Coking Coal", "Thermal Coal", "Uranium", "Industrial Metals & Minerals", "Chemicals", "Auto Manufacturers",
            "Airlines", "Marine Shipping", "Paper & Paper Products", "Agricultural Inputs", "Farm Products",
@@ -64,7 +65,7 @@ def _connect(end: str) -> duckdb.DuckDBPyConnection:
       CASE WHEN equity IS NOT NULL AND coalesce(equity,0)+coalesce(debt,0)-coalesce(cash,0) > 0
            THEN coalesce(equity,0)+coalesce(debt,0)-coalesce(cash,0) END ic
       FROM read_csv_auto('data/earnings_panel.csv') QUALIFY row_number() OVER (PARTITION BY cik, fy_end ORDER BY decided)=1""")
-    con.execute(f"""CREATE TABLE px AS SELECT ticker, date, closeadj c FROM 'data/_work/px_v3.parquet'
+    con.execute(f"""CREATE TABLE px AS SELECT ticker, date, closeadj c FROM '{PRICES}'
       WHERE date >= DATE '2012-03-01' AND date <= DATE '{end}' AND closeadj > 0""")
     return con
 

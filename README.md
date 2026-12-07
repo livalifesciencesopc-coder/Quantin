@@ -14,6 +14,9 @@
 ```bash
 python -m quantin check     # what the rule holds now
 python -m quantin paper     # update the paper portfolio and write paper/reports/<date>.md
+python -m quantin refresh   # download fresh prices (about 1 GB), then update the paper portfolio
+python -m quantin refresh --accounts   # before each 31 March / 30 September check: new SEC accounts too
+bash scripts/install_schedule.sh       # run the refresh automatically, Tuesday to Saturday at 08:13
 python -m pytest -q tests/test_core.py   # the rule is unchanged and reproduces its results
 ```
 
