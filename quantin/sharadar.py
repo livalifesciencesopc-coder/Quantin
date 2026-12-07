@@ -47,6 +47,9 @@ def convert(d: Path) -> dict[str, int]:
     for name in TABLES:
         z, pq = d / f"{name}_full.zip", d / f"{name}.parquet"
         if not z.exists():
+            if pq.exists():          # zip already converted and cleaned up: keep the Parquet file
+                out[name] = -1
+                continue
             raise FileNotFoundError(f"{z} is missing; run scripts/sharadar_download.py first")
         if pq.exists() and pq.stat().st_mtime >= z.stat().st_mtime:
             out[name] = -1
@@ -66,6 +69,7 @@ def convert(d: Path) -> dict[str, int]:
             p.wait()
         os.replace(tmp, pq)
         out[name] = con.execute(f"SELECT count(*) FROM '{pq}'").fetchall()[0][0]
+        z.unlink()                   # the zip is not needed once converted (about 1 GB)
     return out
 
 

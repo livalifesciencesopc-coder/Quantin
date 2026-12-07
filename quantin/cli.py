@@ -238,6 +238,13 @@ def cmd_refresh(args):
     print(out.read_text())
 
 
+
+def cmd_cleanup(args):
+    """Delete files Quantin no longer needs (also runs after every refresh)."""
+    from . import cleanup
+    cleanup.run(dry=args.dry_run)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="quantin")
     p.add_argument("--db", default="quantin.duckdb")
@@ -273,6 +280,10 @@ def main(argv=None):
     rf.add_argument("--accounts", action="store_true", help="also refresh SEC accounts and build due check screens")
     rf.add_argument("--skip-download", action="store_true", help="rebuild from the files already downloaded")
     rf.set_defaults(fn=cmd_refresh)
+
+    cl = sub.add_parser("cleanup", help="delete files Quantin no longer needs")
+    cl.add_argument("--dry-run", action="store_true", help="only list what would be deleted")
+    cl.set_defaults(fn=cmd_cleanup)
 
     args = p.parse_args(argv)
     args.fn(args)

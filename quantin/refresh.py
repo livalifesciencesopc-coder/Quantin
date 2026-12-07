@@ -72,6 +72,9 @@ def accounts() -> None:
     from . import core
     run([sys.executable, "-m", "quantin", "download", "--refresh"])
     run([sys.executable, "-m", "quantin", "load"])
+    import shutil
+    shutil.rmtree("data/edgar/companyfacts", ignore_errors=True)   # loaded into quantin.duckdb; re-downloaded next time
+    log("  deleted the downloaded SEC company facts (now in quantin.duckdb)")
     for s in ("research/first_pass/earnings_panel.py", "research/first_pass/doors.py", "research/sandbox/build_fin.py"):
         run([sys.executable, s])
     today = dt.date.today().isoformat()
@@ -110,6 +113,8 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
             log("   SEC accounts and check screens"); accounts()
         log("4/4 Paper portfolio"); report = paper.update()
         commit_paper(report)
+        from . import cleanup
+        log("   Cleanup"); cleanup.run(log=log)
         first = report.read_text().splitlines()
         line = next((l for l in first if l.startswith("| Core rule")), "")
         log(f"Done in {time.time() - t0:.0f}s. Report: {report}")
