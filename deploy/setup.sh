@@ -4,7 +4,7 @@
 # Safe to run again: it keeps existing keys unless you choose to re-enter them.
 set -euo pipefail
 
-REPO_SSH="git@github.com:livalifesciencesopc-coder/quantin.git"
+REPO_SSH="git@github.com:livalifesciencesopc-coder/Quantin.git"
 HOME_DIR=/opt/quantin
 APP=$HOME_DIR/repo
 ENV_DIR=/etc/quantin
@@ -32,7 +32,7 @@ echo "Server's public deploy key (safe to share):"
 cat $HOME_DIR/.ssh/id_ed25519.pub
 if ! sudo -u quantin git ls-remote "$REPO_SSH" >/dev/null 2>&1; then
   echo
-  echo "GitHub doesn't know this key yet. Add it: github.com/livalifesciencesopc-coder/quantin -> Settings -> Deploy keys"
+  echo "GitHub doesn't know this key yet. Add it: github.com/livalifesciencesopc-coder/Quantin -> Settings -> Deploy keys"
   echo "-> Add deploy key, title 'quantin-server', paste the line above, tick 'Allow write access', save."
   read -r -p "Press Enter once it's added... " _
   sudo -u quantin git ls-remote "$REPO_SSH" >/dev/null || { echo "Still no access. Check the key and run this script again."; exit 1; }
