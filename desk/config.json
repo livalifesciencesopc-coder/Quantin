@@ -1,0 +1,9 @@
+{
+  "stage": 0,
+  "stage_1": {
+    "veto_cap": 0.1,
+    "add_each": 0.02,
+    "add_cap": 0.1
+  },
+  "promotion_needs": "at least 10 calls with a full 12-month market result; at least 60% right; Brier below 0.25 on resolved predictions; shadow overlay positive. Siddharth decides."
+}

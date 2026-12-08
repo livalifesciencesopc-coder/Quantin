@@ -147,5 +147,11 @@ def _report(st: dict, checks: list, ar, end: str, missing: list) -> Path:
         L.append(f"| {t} — {str(ar.names.get(t, ''))[:40].title()} | {x:.1%} | {s} |")
     L += ["", f"Last check {c['date']}: bought {', '.join(c['bought']) or 'nothing'}; sold {', '.join(c['sold']) or 'nothing'}.",
           f"Next check: {_next_check(st['last'])}.", ""]
+    from . import desk
+    try:
+        cv = core.daily_value(checks, end) if desk.CALLS.exists() else None
+        L += [desk.scoreboard(end, cv, c["weights"])]
+    except Exception as e:
+        L += ["## Analysis desks", "", f"Scoreboard failed: {e}", ""]
     out = ROOT / "reports" / f"{st['last']}.md"; out.write_text("\n".join(L) + "\n")
     return out

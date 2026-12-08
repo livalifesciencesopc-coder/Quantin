@@ -245,6 +245,20 @@ def cmd_cleanup(args):
     cleanup.run(dry=args.dry_run)
 
 
+
+def cmd_desk(args):
+    """Analysis desks: write a call, resolve one, or show the scoreboard."""
+    from . import desk
+    if args.action == "add":
+        r = desk.add(args.desk, args.ticker, args.probability, args.prediction, args.resolves_by, args.thesis, args.evidence)
+        print(f"Call {r['id']} written: {r['action']} {r['ticker']} ({float(r['probability']):.0%}), resolves by {r['resolves_by']}")
+    elif args.action == "resolve":
+        desk.resolve(args.id, args.came_true == "yes", args.note)
+        print(f"{args.id} resolved")
+    else:
+        print(desk.scoreboard())
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="quantin")
     p.add_argument("--db", default="quantin.duckdb")
@@ -280,6 +294,20 @@ def main(argv=None):
     rf.add_argument("--accounts", action="store_true", help="also refresh SEC accounts and build due check screens")
     rf.add_argument("--skip-download", action="store_true", help="rebuild from the files already downloaded")
     rf.set_defaults(fn=cmd_refresh)
+
+    dk = sub.add_parser("desk", help="analysis desks: add or resolve a call, or show the scoreboard")
+    dsub = dk.add_subparsers(dest="action", required=True)
+    da = dsub.add_parser("add", help="write down a new call (no back-dating)")
+    da.add_argument("--desk", required=True, choices=["redflag", "undercurrent"])
+    da.add_argument("--ticker", required=True)
+    da.add_argument("--probability", required=True, type=float, help="chance the prediction comes true, 0.5-0.99")
+    da.add_argument("--prediction", required=True, help="something checkable, e.g. 'cuts its full-year guidance'")
+    da.add_argument("--resolves-by", required=True, help="date the prediction is judged, YYYY-MM-DD")
+    da.add_argument("--thesis", required=True); da.add_argument("--evidence", required=True, help="links or filings")
+    dr = dsub.add_parser("resolve", help="record whether a call's prediction came true")
+    dr.add_argument("id"); dr.add_argument("came_true", choices=["yes", "no"]); dr.add_argument("--note", required=True)
+    dsub.add_parser("score", help="show the scoreboard")
+    dk.set_defaults(fn=cmd_desk)
 
     cl = sub.add_parser("cleanup", help="delete files Quantin no longer needs")
     cl.add_argument("--dry-run", action="store_true", help="only list what would be deleted")
