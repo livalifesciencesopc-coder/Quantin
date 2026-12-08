@@ -259,6 +259,15 @@ def cmd_desk(args):
         print(desk.scoreboard())
 
 
+
+def cmd_numbers(args):
+    """Write desk/rule_numbers.csv: the numbers rule's view of the largest companies, for the council's case files."""
+    from . import rulenumbers
+    out = rulenumbers.export(args.as_of)
+    print(f"{len(out)} companies written to {rulenumbers.OUT} (check {out.check_date.iloc[0]}); "
+          f"{int(out.near.sum())} near-misses, {int((out.held_weight > 0).sum())} held")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="quantin")
     p.add_argument("--db", default="quantin.duckdb")
@@ -294,6 +303,9 @@ def main(argv=None):
     rf.add_argument("--accounts", action="store_true", help="also refresh SEC accounts and build due check screens")
     rf.add_argument("--skip-download", action="store_true", help="rebuild from the files already downloaded")
     rf.set_defaults(fn=cmd_refresh)
+
+    nb = sub.add_parser("numbers", help="export the rule's numbers for the council's case files")
+    nb.add_argument("--as-of"); nb.set_defaults(fn=cmd_numbers)
 
     dk = sub.add_parser("desk", help="analysis desks: add or resolve a call, or show the scoreboard")
     dsub = dk.add_subparsers(dest="action", required=True)

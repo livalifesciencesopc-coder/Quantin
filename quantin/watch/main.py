@@ -12,7 +12,7 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from . import ai, market, sec, universe
+from . import ai, casefile, council, market, sec, universe
 from .outbox import Notifier, git_sync, heartbeat, write_call
 from .settings import Settings
 from .store import Store
@@ -60,21 +60,35 @@ class Watcher:
         if ev["source"] == "price" and self.s.alpaca_key:
             ev.setdefault("extra", {})["headlines"] = [n.get("headline", "") for n in
                                                        market.recent_news(ev["ticker"], self.s.alpaca_key, self.s.alpaca_secret)]
-        j = ai.council(self.client, self.s.council_model, self.s.web_search_tool, self.budget, ev, self.context())
+        case = casefile.build(self.s.repo, ev, self.s.sec_user_agent, (self.s.alpaca_key, self.s.alpaca_secret))
+        result = council.deliberate(self.client, self.s, self.budget, case, ev, full=(level == "council"))
+        j = result["final"]
+        outcome, row = self._decide(j, ev)
+        journal = council.write_journal(self.s.repo, ev, case, result, outcome)
+        if row: council.record_votes(self.s.repo, row["id"], result)
+        rel = journal.relative_to(self.s.repo).as_posix()
+        git_sync(self.s.repo, f"Council: {outcome[:60]}", self.s.git_push, log.warning)
+        if row:
+            self.notify(f"Council call {row['id']}: {row['action']} {row['ticker']}",
+                        f"{j.get('summary', '')} ({j['category']} the numbers, {float(j['probability']):.0%}). Paper trade: "
+                        f"{j['paper_trade']['action']} {float(j['paper_trade'].get('weight', 0)):.1%}. No real money. "
+                        f"Tap to read the deliberation.", priority="high", url=self.s.github_blob + rel)
+        elif level == "council":
+            self.notify(f"Council reviewed {ev.get('ticker')}: no call", str(j.get("summary", ""))[:200],
+                        priority="low", url=self.s.github_blob + rel)
+        return outcome
+
+    def _decide(self, j: dict, ev: dict):
+        """Apply the hard limits to the CIO's decision. Returns (outcome text, desk row or None)."""
         if j.get("decision") != "call":
-            return f"council: none ({str(j.get('summary', ''))[:150]})"
+            return f"council: none ({str(j.get('summary', ''))[:150]})", None
         bad = ai.check_call(j, self.s.max_add_weight)
-        if bad: return f"council: call rejected, bad fields {bad}"
-        if j["ticker"] in universe.open_call_tickers(self.s.repo): return f"council: call skipped, {j['ticker']} already has an open call"
-        if self.store.count_today("council: CALL") >= self.s.max_calls_per_day: return "council: call skipped, call limit for today"
+        if bad: return f"council: call rejected, bad fields {bad}", None
+        if j["ticker"] in universe.open_call_tickers(self.s.repo): return f"council: call skipped, {j['ticker']} already has an open call", None
+        if self.store.count_today("council: CALL") >= self.s.max_calls_per_day: return "council: call skipped, call limit for today", None
         price = market.last_price(j["ticker"], self.s.alpaca_key, self.s.alpaca_secret) if self.s.alpaca_key else None
         row = write_call(self.s.repo, j, ev, price)
-        git_sync(self.s.repo, f"Council call {row['id']}: {row['action']} {row['ticker']}", self.s.git_push, log.warning)
-        self.notify(f"Council call {row['id']}: {row['action']} {row['ticker']}",
-                    f"{j.get('summary', '')} ({j['category']} the numbers, {float(j['probability']):.0%}). Paper trade: "
-                    f"{j['paper_trade']['action']} {float(j['paper_trade'].get('weight', 0)):.1%}. No real money.",
-                    priority="high", url=ev.get("url", ""))
-        return f"council: CALL {row['id']} {row['action']} {row['ticker']}"
+        return f"council: CALL {row['id']} {row['action']} {row['ticker']}", row
 
     # ------------------------------------------------------------------ feeds
     async def sec_loop(self):

@@ -95,7 +95,7 @@ def accounts() -> None:
 
 def commit_paper(report: Path) -> None:
     try:
-        subprocess.run(["git", "add", "paper"] + (["desk"] if Path("desk").exists() else []), check=True, capture_output=True)
+        subprocess.run(["git", "add", "paper"] + (["desk/rule_numbers.csv"] if Path("desk/rule_numbers.csv").exists() else []), check=True, capture_output=True)
         r = subprocess.run(["git", "commit", "-q", "-m", f"Paper portfolio update {report.stem}"], capture_output=True, text=True)
         log("  paper record committed" if r.returncode == 0 else "  paper record: nothing new to commit")
     except Exception as e:
@@ -120,6 +120,11 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
         if accounts_too:
             log("   SEC accounts and check screens"); accounts()
         log("4/4 Paper portfolio"); report = paper.update()
+        try:
+            from . import rulenumbers
+            rulenumbers.export(); log("  rule numbers exported for the council")
+        except Exception as e:
+            log(f"  rule numbers export failed: {e}")
         commit_paper(report)
         from . import cleanup
         log("   Cleanup"); cleanup.run(log=log)

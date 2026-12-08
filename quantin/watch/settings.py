@@ -22,9 +22,12 @@ class Settings:
     healthcheck_url: str = field(default_factory=lambda: os.environ.get("HEALTHCHECK_URL", ""))
     triage_model: str = field(default_factory=lambda: os.environ.get("TRIAGE_MODEL", "claude-haiku-5-5"))
     council_model: str = field(default_factory=lambda: os.environ.get("COUNCIL_MODEL", "claude-opus-5-5"))
+    risk_model: str = field(default_factory=lambda: os.environ.get("RISK_MODEL", "claude-sonnet-5-5"))
+    github_blob: str = field(default_factory=lambda: os.environ.get(
+        "GITHUB_BLOB", "https://github.com/livalifesciencesopc-coder/Quantin/blob/master/"))
     web_search_tool: str = field(default_factory=lambda: os.environ.get("WEB_SEARCH_TOOL", "web_search_20250305"))
     monthly_budget: float = field(default_factory=lambda: _f("MONTHLY_BUDGET_USD", 100.0))
-    max_reviews_per_day: int = field(default_factory=lambda: int(_f("MAX_REVIEWS_PER_DAY", 12)))
+    max_reviews_per_day: int = field(default_factory=lambda: int(_f("MAX_REVIEWS_PER_DAY", 8)))
     max_calls_per_day: int = field(default_factory=lambda: int(_f("MAX_CALLS_PER_DAY", 2)))
     max_add_weight: float = field(default_factory=lambda: _f("MAX_ADD_WEIGHT", 0.05))
     price_alert_rel: float = field(default_factory=lambda: _f("PRICE_ALERT_REL", 0.07))

@@ -91,15 +91,21 @@ def _call(**kw):
 
 
 class FakeClient:
-    def __init__(self, triage_yes=True, council=None):
-        self.calls = []; self.triage_yes = triage_yes; self.council_reply = council or _call()
+    """Answers like each seat would. `seats` overrides a seat's JSON reply."""
+    def __init__(self, triage_yes=True, seats=None):
+        self.calls = []; self.triage_yes = triage_yes
+        self.replies = {"analyst": _call(), "red": {"agree": True, "strongest_objection": "price already fell", "premortem": "x"},
+                        "risk": {"approve": True, "max_weight": 0.03, "note": "ok"}, "cio": {**_call(), "ruling": "Analyst wins."}}
+        self.replies.update(seats or {})
         self.messages = SimpleNamespace(create=self.create)
 
-    def create(self, model, **kw):
-        self.calls.append(model)
+    def create(self, model, system="", **kw):
+        seat = ("triage" if "screen events" in system else "analyst" if "ANALYST seat" in system else
+                "red" if "RED TEAM" in system else "risk" if "RISK OFFICER" in system else "cio")
+        self.calls.append(seat)
         u = SimpleNamespace(input_tokens=1000, output_tokens=200, cache_read_input_tokens=0, cache_creation_input_tokens=0,
                             server_tool_use=SimpleNamespace(web_search_requests=3 if "tools" in kw else 0))
-        body = json.dumps(self.council_reply) if "tools" in kw else json.dumps({"review": self.triage_yes, "why": "x"})
+        body = json.dumps({"review": self.triage_yes, "why": "x"}) if seat == "triage" else "Memo text.\n" + json.dumps(self.replies[seat])
         return SimpleNamespace(usage=u, content=[SimpleNamespace(type="text", text=body)])
 
 
@@ -126,6 +132,12 @@ def test_council_call_is_written_and_capped(repo):
     assert rows[0]["ticker"] == "NVDA" and "trigger: NVDA filed 8-K" in rows[0]["evidence"]
     trades = list(csv.DictReader(open(repo / "desk" / "council_trades.csv")))
     assert trades[0]["category"] == "against" and trades[0]["action"] == "drop"
+    journals = list((repo / "desk" / "deliberations").glob("*NVDA*.md"))
+    assert len(journals) == 1
+    text = journals[0].read_text()
+    for seat in ("## Analyst", "## Red team", "## Risk officer", "## CIO", "Analyst wins.", "Case file"):
+        assert seat in text
+    assert (repo / "desk" / "seat_votes.csv").exists()
     assert sent and "R001" in sent[-1][0]
     assert w.handle(ev) == "seen"
     # a second call on the same company is refused while the first is open
@@ -138,7 +150,7 @@ def test_triage_no_stops_before_council(repo):
     c = FakeClient(triage_yes=False)
     w, _ = _watcher(repo, c)
     out = w.handle(dict(id="news:1", source="news", ticker="AAPL", kind="redflag", title="Apple lawsuit", level="triage"))
-    assert out.startswith("triage: no") and c.calls == ["claude-haiku-5-5"]
+    assert out.startswith("triage: no") and c.calls == ["triage"]
 
 
 def test_no_key_only_logs(repo):
@@ -151,3 +163,30 @@ def test_universe_reads_holdings_and_calls(repo):
     assert universe.watched(repo) == {"NVDA", "AAPL"}
     (repo / "desk" / "watchlist.txt").write_text("tsm  # supplier\n\n")
     assert "TSM" in universe.watched(repo)
+
+
+def test_risk_veto_and_size_cap(repo):
+    w, _ = _watcher(repo, FakeClient(seats={"risk": {"approve": False, "max_weight": 0, "note": "too concentrated"}}))
+    out = w.handle(dict(id="sec:9", source="sec", ticker="NVDA", title="NVDA 8-K 4.02", level="council"))
+    assert out.startswith("council: none") and "risk officer did not approve" in out
+    add = _call(desk="undercurrent", ticker="AAPL", category="near", paper_trade={"action": "add", "weight": 0.05})
+    w2, _ = _watcher(repo, FakeClient(seats={"cio": add, "analyst": add, "risk": {"approve": True, "max_weight": 0.02}}))
+    out2 = w2.handle(dict(id="news:9", source="news", ticker="AAPL", title="Apple wins huge order", level="council"))
+    assert "CALL" in out2
+    trades = list(csv.DictReader(open(repo / "desk" / "council_trades.csv")))
+    assert float(trades[-1]["weight"]) == 0.02        # CIO asked 5%, risk allowed 2%
+
+
+def test_minor_event_analyst_can_end_it(repo):
+    c = FakeClient(seats={"analyst": {"decision": "none", "summary": "routine"}})
+    w, _ = _watcher(repo, c)
+    out = w.handle(dict(id="news:5", source="news", ticker="AAPL", title="Apple lawsuit", level="triage"))
+    assert out.startswith("council: none") and c.calls == ["triage", "analyst"]
+    assert list((repo / "desk" / "deliberations").glob("*AAPL*.md"))
+
+
+def test_casefile_marks_missing_parts(repo):
+    from quantin.watch import casefile
+    text = casefile.build(repo, dict(id="x", source="news", ticker="NVDA", title="t"))
+    assert "rule numbers not available" in text and "NVDA 14.0%" in text
+    assert casefile.html_to_text("<p>Item 4.02</p><style>x{}</style><br>Next") == "Item 4.02\n\nNext"

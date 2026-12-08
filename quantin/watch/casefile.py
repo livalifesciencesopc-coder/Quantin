@@ -1,0 +1,109 @@
+"""The case file the council reads before deliberating: the filing itself, the rule's numbers, price context,
+recent headlines and our history with the company. Every part is optional: missing parts are marked, not invented."""
+from __future__ import annotations
+
+import csv
+import html
+import json
+import re
+import urllib.request
+from datetime import date, timedelta
+from pathlib import Path
+
+from . import market, universe
+
+BARS = "https://data.alpaca.markets/v2/stocks/{s}/bars?timeframe=1Day&start={start}&limit=400&adjustment=all&feed=iex"
+
+
+def _get(url: str, headers: dict, timeout: int = 30) -> bytes:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+        return r.read()
+
+
+def html_to_text(raw: str) -> str:
+    raw = re.sub(r"(?is)<(script|style|head)[^>]*>.*?</\1>", " ", raw)
+    raw = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</h\d>", "\n", raw)
+    txt = html.unescape(re.sub(r"<[^>]+>", " ", raw))
+    txt = re.sub(r"[ \t\xa0]+", " ", txt)
+    return re.sub(r"\n\s*\n+", "\n\n", txt).strip()
+
+
+def filing_text(index_url: str, ua: str, limit: int = 15000) -> str:
+    """Main document of an EDGAR filing, as plain text (first `limit` characters)."""
+    idx = _get(index_url, {"User-Agent": ua}).decode("utf-8", "replace")
+    docs = re.findall(r'href="(/Archives/edgar/data/[^"]+\.(?:htm|html|txt))"', idx, re.I)
+    docs = [d for d in docs if not re.search(r"index|R\d+\.htm", d, re.I)]
+    if not docs: return "(main document not found)"
+    url = "https://www.sec.gov" + docs[0].replace("/ix?doc=", "")
+    text = html_to_text(_get(url, {"User-Agent": ua}).decode("utf-8", "replace"))
+    return text[:limit] + ("\n[... cut ...]" if len(text) > limit else "")
+
+
+def rule_numbers(repo: Path, ticker: str) -> dict | None:
+    f = repo / "desk" / "rule_numbers.csv"
+    if not f.exists(): return None
+    return next((r for r in csv.DictReader(open(f)) if r["ticker"] == ticker), None)
+
+
+def price_context(ticker: str, key: str, secret: str) -> str:
+    try:
+        start = (date.today() - timedelta(days=400)).isoformat()
+        h = market.headers(key, secret)
+        bars = json.loads(_get(BARS.format(s=ticker, start=start), h)).get("bars") or []
+        spy = json.loads(_get(BARS.format(s="SPY", start=start), h)).get("bars") or []
+        if len(bars) < 30: return "(not enough price history)"
+        def ret(b, n): return b[-1]["c"] / b[-1 - n]["c"] - 1 if len(b) > n else float("nan")
+        hi = max(x["h"] for x in bars[-252:])
+        rows = [f"Last close {bars[-1]['c']:.2f} ({bars[-1]['t'][:10]}); {bars[-1]['c'] / hi - 1:+.0%} from 12-month high {hi:.2f}"]
+        for n, lab in ((1, "1 day"), (21, "1 month"), (63, "3 months"), (252, "12 months")):
+            rows.append(f"{lab}: stock {ret(bars, n):+.1%}, S&P {ret(spy, n):+.1%}")
+        return "\n".join(rows)
+    except Exception as e:
+        return f"(price context unavailable: {e})"
+
+
+def history(repo: Path, ticker: str) -> str:
+    out = []
+    f = repo / "desk" / "calls.csv"
+    if f.exists():
+        for c in csv.DictReader(open(f)):
+            if c["ticker"] == ticker:
+                out.append(f"Call {c['id']} on {c['made']}: {c['action']} ({float(c['probability']):.0%}) - {c['prediction'][:160]}")
+    d = repo / "desk" / "deliberations"
+    if d.exists():
+        past = sorted(p.name for p in d.glob(f"*-{ticker}-*.md"))[-5:]
+        out += [f"Earlier deliberation: {p}" for p in past]
+    return "\n".join(out) or "No earlier calls or deliberations."
+
+
+def fmt_numbers(r: dict | None) -> str:
+    if not r: return "(rule numbers not available)"
+    pct = lambda k: f"{float(r[k]):.0%}" if r.get(k) not in (None, "", "nan") else "n/a"
+    num = lambda k: f"{float(r[k]):.2f}" if r.get(k) not in (None, "", "nan") else "n/a"
+    return (f"As of the {r['check_date']} check: size rank {r['size_rank']}, held weight {float(r['held_weight'] or 0):.1%}, "
+            f"passes the rule: {r['rule_passes']}, failed checks in a row: {r['failed_checks_in_row']}, near-miss: {r['near']}.\n"
+            f"Return on capital, latest to 4 years back: {pct('roc')}, {pct('r1')}, {pct('r2')}, {pct('r3')}, {pct('r4')} "
+            f"(rule needs 30% every year).\n"
+            f"Operating cash flow / net income over 3 years: {num('cash_ratio_3y')} (rule needs >= 1). "
+            f"Net debt / EBIT: {num('net_debt_x_ebit')} (rule needs <= 2). Sales growth 1y: {pct('sales_growth_1y')}.")
+
+
+def build(repo: Path, ev: dict, sec_ua: str = "", alpaca: tuple[str, str] = ("", "")) -> str:
+    t = ev.get("ticker") or ""
+    w = universe.holdings(repo)
+    parts = [f"# Case file: {t}", f"## Event\n{ev.get('title')}\n{ev.get('url') or ''}"]
+    x = ev.get("extra", {})
+    if x.get("summary"): parts.append(f"News summary: {x['summary']}")
+    if ev["source"] == "sec" and ev.get("url") and "@" in sec_ua:
+        try: parts.append("## The filing (main document)\n" + filing_text(ev["url"], sec_ua))
+        except Exception as e: parts.append(f"## The filing\n(could not fetch: {e})")
+    parts.append("## The numbers rule's view\n" + fmt_numbers(rule_numbers(repo, t)))
+    if alpaca[0]:
+        parts.append("## Price context\n" + price_context(t, *alpaca))
+        heads = [f"{n.get('created_at', '')[:10]} {n.get('headline', '')}" for n in market.recent_news(t, *alpaca)]
+        parts.append("## Recent headlines\n" + ("\n".join(heads) or "(none)"))
+    parts.append("## Our history with this company\n" + history(repo, t))
+    top = ", ".join(f"{k} {v:.1%}" for k, v in sorted(w.items(), key=lambda kv: -kv[1]))
+    parts.append(f"## Portfolio\nCore holdings: {top or 'unknown'}\nOpen calls on: "
+                 f"{', '.join(sorted(universe.open_call_tickers(repo))) or 'none'}")
+    return "\n\n".join(parts)
