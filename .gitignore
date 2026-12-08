@@ -12,3 +12,4 @@ anthropic_key.txt
 .tmp/
 Claude outputs/
 logs/
+alpaca_keys.env

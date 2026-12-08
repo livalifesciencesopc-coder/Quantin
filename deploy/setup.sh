@@ -59,10 +59,16 @@ ask() {  # ask NAME "question" secret(0/1)
 }
 rm -f $ENV_FILE.new
 ask SEC_UA "SEC contact, e.g. 'Quantin research yourname@example.com' (SEC rules require a contact email)" 0
-read -r -s -p "Alpaca API key ID (hidden; Enter to keep current): " v; echo
-cur=$( [ -f $ENV_FILE ] && grep -E '^ALPACA_KEY_ID=' $ENV_FILE | cut -d= -f2- || true ); echo "ALPACA_KEY_ID=${v:-$cur}" >> $ENV_FILE.new
-read -r -s -p "Alpaca API secret key (hidden; Enter to keep current): " v; echo
-cur=$( [ -f $ENV_FILE ] && grep -E '^ALPACA_SECRET_KEY=' $ENV_FILE | cut -d= -f2- || true ); echo "ALPACA_SECRET_KEY=${v:-$cur}" >> $ENV_FILE.new
+if [ -f /root/alpaca_keys.env ]; then
+  echo "Using Alpaca keys from /root/alpaca_keys.env"
+  grep -E '^ALPACA_(KEY_ID|SECRET_KEY)=' /root/alpaca_keys.env >> $ENV_FILE.new
+  shred -u /root/alpaca_keys.env 2>/dev/null || rm -f /root/alpaca_keys.env
+else
+  read -r -s -p "Alpaca API key ID (hidden; Enter to keep current): " v; echo
+  cur=$( [ -f $ENV_FILE ] && grep -E '^ALPACA_KEY_ID=' $ENV_FILE | cut -d= -f2- || true ); echo "ALPACA_KEY_ID=${v:-$cur}" >> $ENV_FILE.new
+  read -r -s -p "Alpaca API secret key (hidden; Enter to keep current): " v; echo
+  cur=$( [ -f $ENV_FILE ] && grep -E '^ALPACA_SECRET_KEY=' $ENV_FILE | cut -d= -f2- || true ); echo "ALPACA_SECRET_KEY=${v:-$cur}" >> $ENV_FILE.new
+fi
 read -r -s -p "Claude API key from platform.claude.com (hidden; Enter to keep current): " v; echo
 cur=$( [ -f $ENV_FILE ] && grep -E '^ANTHROPIC_API_KEY=' $ENV_FILE | cut -d= -f2- || true ); echo "ANTHROPIC_API_KEY=${v:-$cur}" >> $ENV_FILE.new
 ask NTFY_TOPIC "ntfy topic name (the long private name you subscribed to in the app)" 0
