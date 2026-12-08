@@ -91,3 +91,13 @@ Not yet automated: going-concern warnings and late filings. Check those by hand.
 | `quantin/casefile.py`, `quantin/templates/case_file.md` | Case-file skeletons |
 | `tests/test_leaks.py` | Tests that a future filing can never leak into a past date |
 | `tests/test_edgartools_crosscheck.py` | Checks edgartools' facts match a direct read of the same SEC file, value for value |
+
+## Always-on watcher (server)
+
+`python -m quantin.watch` runs Quantin's council on its own server, around the clock:
+- **Feeds**: SEC EDGAR new filings every minute (8-K items such as 4.02 non-reliance, 4.01 auditor change, 5.02 officer changes; NT 10-Q/10-K; 13D), the Alpaca news stream, and price moves against the S&P during the 23/5 session.
+- **Filters**: free rules first, then a cheap model (Haiku 5.5), then the council (Opus 5.5 with web search) only for real events.
+- **Output**: dated calls in `desk/calls.csv` and paper trades in `desk/council_trades.csv` (price at the moment of the call), pushed to GitHub; phone notifications through ntfy; a heartbeat to healthchecks.io.
+- **Limits**: monthly AI budget (warn at 70%, pause at 90%), 12 reviews and 2 calls a day, one open call per company. Stage 0: no real money, the frozen rule is untouched.
+- **Setup**: `deploy/setup.sh` on a fresh Ubuntu 24.04 server. Keys are typed on the server and stored in `/etc/quantin/quantin.env`.
+- **Logs**: `journalctl -u quantin-watch -f`; events and AI spend in `data/watch.db`.

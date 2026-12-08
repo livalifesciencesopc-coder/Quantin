@@ -1,0 +1,19 @@
+[Unit]
+Description=Quantin always-on watcher (SEC filings, news, prices -> council)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=quantin
+Group=quantin
+WorkingDirectory=/opt/quantin/repo
+EnvironmentFile=/etc/quantin/quantin.env
+ExecStartPre=-/usr/bin/git -C /opt/quantin/repo pull -q --rebase
+ExecStart=/opt/quantin/venv/bin/python -m quantin.watch
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
