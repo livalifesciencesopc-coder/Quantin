@@ -37,7 +37,14 @@ def run(cmd: list[str]) -> None:
 def sharadar(download: bool = True) -> None:
     from . import sharadar as sh
     if download:
-        run([sys.executable, "scripts/sharadar_download.py", "tickers", "actions", "stocks"])
+        for attempt in range(1, 4):          # a just-woken Mac often has a flaky connection
+            try:
+                run([sys.executable, "scripts/sharadar_download.py", "tickers", "actions", "stocks"]); break
+            except subprocess.CalledProcessError:
+                if attempt == 3:
+                    log("  download failed 3 times; carrying on with the prices already on file")
+                else:
+                    log(f"  download failed (attempt {attempt}); trying again in 5 minutes"); time.sleep(300)
     for name, n in sh.convert(sh.directory("data")).items():
         log(f"  {name}: " + ("unchanged" if n < 0 else f"{n:,} rows"))
 
