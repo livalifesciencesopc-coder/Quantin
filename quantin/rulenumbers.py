@@ -21,7 +21,7 @@ def export(end: str | None = None, path: str = OUT) -> pd.DataFrame:
     con = core._connect(end); d = core.companies(con, core._tickers(con), D)
     d = d[d.nonfin & d.mcap.notna()].sort_values("mcap", ascending=False).reset_index(drop=True)
     d["size_rank"] = np.arange(1, len(d) + 1)
-    d = d[d.size_rank <= 150].copy()
+    d = d[(d.size_rank <= 150) | d.ticker.isin(list(last["weights"]))].copy()   # holdings always included
     rocs = d[["roc", "r1", "r2", "r3", "r4"]]
     d["roc_min_5y"] = rocs.min(axis=1, skipna=False)
     ocf3 = d[["ocf", "o1", "o2"]].sum(axis=1, min_count=3); ni3 = d[["ni", "n1", "n2"]].sum(axis=1, min_count=3)
