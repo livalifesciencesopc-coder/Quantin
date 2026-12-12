@@ -35,11 +35,25 @@ for t in TABLES:
     dest = os.path.join(OUT, f"{t}_full.zip")
     print(f"{t}: downloading to {dest} ...", flush=True)
     with file_opener.open(link, timeout=900) as r, open(dest + ".part", "wb") as fh:
+        expected = int(r.headers.get("Content-Length") or 0)
         n = 0
         while chunk := r.read(1 << 20):
             fh.write(chunk); n += len(chunk)
             if n % (100 << 20) < (1 << 20):
                 print(f"  {n >> 20} MB", flush=True)
+    # a dropped connection can end the loop early without an error: check size and zip integrity
+    if expected and n != expected:
+        os.remove(dest + ".part")
+        sys.exit(f"{t}: download cut off at {n >> 20} of {expected >> 20} MB; deleted, try again")
+    import zipfile
+    try:
+        with zipfile.ZipFile(dest + ".part") as zf:
+            bad = zf.testzip()
+    except zipfile.BadZipFile as e:
+        bad = str(e)
+    if bad:
+        os.remove(dest + ".part")
+        sys.exit(f"{t}: downloaded zip is damaged ({bad}); deleted, try again")
     os.replace(dest + ".part", dest)
     print(f"{t}: done, {os.path.getsize(dest) >> 20} MB", flush=True)
 print("ALL DONE")

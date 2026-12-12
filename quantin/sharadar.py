@@ -67,8 +67,15 @@ def convert(d: Path) -> dict[str, int]:
             os.dup2(saved, 0)
             os.close(saved)
             p.wait()
+        new_rows = con.execute(f"SELECT count(*) FROM '{tmp}'").fetchall()[0][0]
+        old_rows = con.execute(f"SELECT count(*) FROM '{pq}'").fetchall()[0][0] if pq.exists() else 0
+        # A broken or cut-off zip must never replace good data: the table only grows over time.
+        if p.returncode != 0 or new_rows == 0 or new_rows < 0.98 * old_rows:
+            tmp.unlink(missing_ok=True); z.unlink()
+            raise RuntimeError(f"{name}: the downloaded zip looks broken ({new_rows:,} rows, unzip exit {p.returncode}; "
+                               f"existing file has {old_rows:,}). Kept the existing file; deleted the bad zip.")
         os.replace(tmp, pq)
-        out[name] = con.execute(f"SELECT count(*) FROM '{pq}'").fetchall()[0][0]
+        out[name] = new_rows
         z.unlink()                   # the zip is not needed once converted (about 1 GB)
     return out
 
