@@ -67,7 +67,7 @@ def convert(d: Path) -> dict[str, int]:
             os.dup2(saved, 0)
             os.close(saved)
             p.wait()
-        new_rows = con.execute(f"SELECT count(*) FROM '{tmp}'").fetchall()[0][0]
+        new_rows = con.execute(f"SELECT count(*) FROM read_parquet('{tmp}')").fetchall()[0][0]
         old_rows = con.execute(f"SELECT count(*) FROM '{pq}'").fetchall()[0][0] if pq.exists() else 0
         # A broken or cut-off zip must never replace good data: the table only grows over time.
         if p.returncode != 0 or new_rows == 0 or new_rows < 0.98 * old_rows:
