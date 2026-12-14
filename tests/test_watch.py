@@ -185,8 +185,18 @@ def test_minor_event_analyst_can_end_it(repo):
     assert list((repo / "desk" / "deliberations").glob("*AAPL*.md"))
 
 
-def test_casefile_marks_missing_parts(repo):
+def test_casefile_marks_missing_parts(repo, monkeypatch):
     from quantin.watch import casefile
+    monkeypatch.setattr(casefile, "bond_context", lambda: "(offline)")
     text = casefile.build(repo, dict(id="x", source="news", ticker="NVDA", title="t"))
     assert "rule numbers not available" in text and "NVDA 14.0%" in text
     assert casefile.html_to_text("<p>Item 4.02</p><style>x{}</style><br>Next") == "Item 4.02\n\nNext"
+
+
+def test_fred_parse_and_bond_line(monkeypatch):
+    from quantin.watch import casefile
+    rows = "DATE,DGS10\n" + "\n".join(f"2026-{1 + i // 28:02d}-{1 + i % 28:02d},{4.0 + i / 100:.2f}" for i in range(80)) + "\n2026-12-12,.\n"
+    assert casefile.parse_fred(rows)[-1] == ("2026-03-24", 4.79)
+    monkeypatch.setattr(casefile, "_get", lambda url, h, timeout=30: rows.encode())
+    line = casefile.bond_context()
+    assert "10-year yield 4.79%" in line and "+0.05 pts in a week" in line

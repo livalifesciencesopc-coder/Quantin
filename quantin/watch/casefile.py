@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import market, universe
 
+FRED = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"
 BARS = "https://data.alpaca.markets/v2/stocks/{s}/bars?timeframe=1Day&start={start}&limit=400&adjustment=all&feed=iex"
 
 
@@ -37,6 +38,32 @@ def filing_text(index_url: str, ua: str, limit: int = 15000) -> str:
     url = "https://www.sec.gov" + docs[0].replace("/ix?doc=", "")
     text = html_to_text(_get(url, {"User-Agent": ua}).decode("utf-8", "replace"))
     return text[:limit] + ("\n[... cut ...]" if len(text) > limit else "")
+
+
+def parse_fred(text: str) -> list[tuple[str, float]]:
+    """FRED's CSV (date,value; '.' for missing days) -> [(date, value)]."""
+    out = []
+    for line in text.strip().splitlines()[1:]:
+        d, _, v = line.partition(",")
+        try: out.append((d, float(v)))
+        except ValueError: pass
+    return out
+
+
+def bond_context() -> str:
+    """US Treasury yields (FRED, free): background for the council, not a trading signal."""
+    rows = []
+    try:
+        for series, name in (("DGS10", "10-year"), ("DGS2", "2-year")):
+            s = parse_fred(_get(FRED.format(series=series), {"User-Agent": "Mozilla/5.0"}).decode())
+            if len(s) < 70: continue
+            d, v = s[-1]
+            ch = lambda n: v - s[-1 - n][1]
+            rows.append(f"US {name} yield {v:.2f}% on {d}: {ch(5):+.2f} pts in a week, {ch(21):+.2f} in a month, "
+                        f"{ch(63):+.2f} in 3 months")
+        return "\n".join(rows) or "(bond yields unavailable)"
+    except Exception as e:
+        return f"(bond yields unavailable: {e})"
 
 
 def rule_numbers(repo: Path, ticker: str) -> dict | None:
@@ -102,6 +129,7 @@ def build(repo: Path, ev: dict, sec_ua: str = "", alpaca: tuple[str, str] = ("",
         parts.append("## Price context\n" + price_context(t, *alpaca))
         heads = [f"{n.get('created_at', '')[:10]} {n.get('headline', '')}" for n in market.recent_news(t, *alpaca)]
         parts.append("## Recent headlines\n" + ("\n".join(heads) or "(none)"))
+    parts.append("## Bond market (background only)\n" + bond_context())
     parts.append("## Our history with this company\n" + history(repo, t))
     top = ", ".join(f"{k} {v:.1%}" for k, v in sorted(w.items(), key=lambda kv: -kv[1]))
     parts.append(f"## Portfolio\nCore holdings: {top or 'unknown'}\nOpen calls on: "
