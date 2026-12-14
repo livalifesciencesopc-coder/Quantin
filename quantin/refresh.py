@@ -95,7 +95,7 @@ def accounts() -> None:
 
 def commit_paper(report: Path) -> None:
     try:
-        subprocess.run(["git", "add", "paper"] + (["desk/rule_numbers.csv"] if Path("desk/rule_numbers.csv").exists() else []), check=True, capture_output=True)
+        subprocess.run(["git", "add", "paper"] + [f for f in ("desk/rule_numbers.csv", "desk/scoreboard.md") if Path(f).exists()], check=True, capture_output=True)
         r = subprocess.run(["git", "commit", "-q", "-m", f"Paper portfolio update {report.stem}"], capture_output=True, text=True)
         log("  paper record committed" if r.returncode == 0 else "  paper record: nothing new to commit")
     except Exception as e:
