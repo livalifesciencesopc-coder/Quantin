@@ -36,6 +36,25 @@ EXIT_REASONS = {
 ACQUIRED_PREFIX = "acquisition"   # acquisitionby, acquisitioncash, acquisitionstock, ...
 MERGED = ("mergerto", "spacmerger")
 
+# In Dec 2026 Sharadar renamed the labels in the tickers table. All our code uses the old codes.
+OLD_LABELS = {"stocks": "SEP", "fundamentals": "SF1", "insiders": "SF2", "funds": "SFP"}
+MIN_STOCKS = 15_000                 # the list has about 21,000 stocks and only grows
+
+
+def normalise_tickers(path: Path) -> int:
+    """Rewrite a tickers Parquet file with the old table labels. Returns the number of stocks; raises if they are missing."""
+    con = duckdb.connect()
+    case = " ".join(f"WHEN '{new}' THEN '{old}'" for new, old in OLD_LABELS.items())
+    tmp = path.with_name(path.name + ".labels")
+    con.execute(f"""COPY (SELECT * REPLACE (CASE "table" {case} ELSE "table" END AS "table") FROM read_parquet('{path}'))
+        TO '{tmp}' (FORMAT PARQUET, COMPRESSION ZSTD)""")
+    n = con.execute(f"""SELECT count(*) FROM read_parquet('{tmp}') WHERE "table" = 'SEP'""").fetchone()[0]
+    if n < MIN_STOCKS:
+        tmp.unlink()
+        raise RuntimeError(f"tickers: only {n:,} stocks labelled SEP; Sharadar has probably renamed its labels again")
+    os.replace(tmp, path)
+    return n
+
 
 def directory(data_dir: Path | str = "data") -> Path:
     return Path(data_dir) / "sharadar"
@@ -67,6 +86,12 @@ def convert(d: Path) -> dict[str, int]:
             os.dup2(saved, 0)
             os.close(saved)
             p.wait()
+        if name == "tickers":
+            try:
+                normalise_tickers(tmp)
+            except RuntimeError:
+                tmp.unlink(missing_ok=True); z.unlink()   # keep the existing, working file
+                raise
         new_rows = con.execute(f"SELECT count(*) FROM read_parquet('{tmp}')").fetchall()[0][0]
         old_rows = con.execute(f"SELECT count(*) FROM '{pq}'").fetchall()[0][0] if pq.exists() else 0
         # A broken or cut-off zip must never replace good data: the table only grows over time.

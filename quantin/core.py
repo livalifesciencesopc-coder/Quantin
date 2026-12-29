@@ -71,8 +71,11 @@ def _connect(end: str) -> duckdb.DuckDBPyConnection:
 
 
 def _tickers(con) -> pd.DataFrame:
-    return con.execute("""SELECT ticker, industry, sector tsector, try_cast(siccode AS INTEGER) sic FROM 'data/sharadar/tickers.parquet'
+    tk = con.execute("""SELECT ticker, industry, sector tsector, try_cast(siccode AS INTEGER) sic FROM 'data/sharadar/tickers.parquet'
       WHERE "table"='SEP' QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY isdelisted, lastpricedate DESC)=1""").df()
+    if len(tk) < 15_000:             # without industries the rule would silently buy excluded industries
+        raise RuntimeError(f"tickers.parquet lists only {len(tk):,} stocks; industry data is missing, so the rule can't run")
+    return tk
 
 
 def companies(con, tk: pd.DataFrame, D: str) -> pd.DataFrame:
