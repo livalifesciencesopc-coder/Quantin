@@ -7,11 +7,14 @@ import urllib.request
 
 
 def context() -> ssl.SSLContext:
+    """The computer's own certificates plus certifi's (either may be missing)."""
+    ctx = ssl.create_default_context()
     try:
         import certifi
-        return ssl.create_default_context(cafile=certifi.where())
+        ctx.load_verify_locations(certifi.where())
     except ImportError:
-        return ssl.create_default_context()
+        pass
+    return ctx
 
 
 def open_url(req, timeout: float = 30):

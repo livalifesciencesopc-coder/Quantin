@@ -1,14 +1,3 @@
 # Filing inbox
 
-SEC filings by the 83 companies Quantin follows, last 30 days, read 2026-12-30. Sorted by rules, not by an AI: nobody has read these yet.
-
-## Serious (0)
-
-- none
-
-## Worth a look (0)
-
-- none
-
-Could not read: AAPL, ACN, ADBE, ADP, AGX, AGYS, AMAT, AMZN, ANET, APPF, ATEX, AVPT, BKNG, BLBD, BMI, BRBR, BROS, CDE, CDNS, CECO.
-
+Not read yet. The first attempt, on 30 Dec 2026 at 02:43, could not connect to the SEC (missing security certificates). Fixed; the next refresh fills this page.
