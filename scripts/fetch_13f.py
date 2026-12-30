@@ -2,6 +2,7 @@
 
 Run on the Mac from ~/quantin with the venv active:
     python scripts/fetch_13f.py
+    python scripts/fetch_13f.py --new      (only names never downloaded before)
 It is resumable: rerun it and it skips reports already saved. Safe to stop with Ctrl+C.
 
 Output (one file per investor): data/13f/<cik>.jsonl, one line per security per report:
@@ -12,6 +13,7 @@ Log: data/13f/log.txt. Investor list check: data/13f/investors.csv (the SEC name
 13F covers US-listed long positions, filed up to 45 days after each quarter end.
 """
 import csv
+import html as html_text
 import json
 import re
 import ssl
@@ -70,6 +72,64 @@ INVESTORS = [
     ("Bill Ackman / Pershing Square", 2026053, "PERSHING SQUARE", None),  # Pershing Square Inc., from Q2 2026
 ]
 
+# The other 50 names on dataroma.com's list of 80 (read 29 Dec 2026). The CIK is a starting guess: it is used only if the
+# SEC's own name for it contains the words given; otherwise the right filer is found by name search.
+DATAROMA = [
+    ("Duan Yongping / H&H International", 1759760, "H&H INTERNATIONAL", "H&H International Investment"),
+    ("Lee Ainslie / Maverick Capital", 934639, "MAVERICK CAPITAL", "Maverick Capital"),
+    ("Bruce Berkowitz / Fairholme", 1056831, "FAIRHOLME", "Fairholme Capital Management"),
+    ("Bill Nygren / Oakmark (Harris Associates)", 813917, "HARRIS ASSOCIATES", "Harris Associates"),
+    ("Norbert Lou / Punch Card", 1631664, "PUNCH CARD", "Punch Card"),
+    ("Henry Ellenbogen / Durable Capital", 1798849, "DURABLE CAPITAL", "Durable Capital Partners"),
+    ("Christopher Bloomstran / Semper Augustus", 1115373, "SEMPER AUGUSTUS", "Semper Augustus"),
+    ("Glenn Greenberg / Brave Warrior", 1553733, "BRAVE WARRIOR", "Brave Warrior"),
+    ("Alex Roepers / Atlantic Investment", 1063296, "ATLANTIC INVESTMENT MANAGEMENT", "Atlantic Investment Management"),
+    ("Valley Forge Capital", 1697868, "VALLEY FORGE CAPITAL", "Valley Forge Capital"),
+    ("David Rolfe / Wedgewood Partners", 859804, "WEDGEWOOD PARTNERS", "Wedgewood Partners"),
+    ("Glenn Welling / Engaged Capital", 1559771, "ENGAGED CAPITAL", "Engaged Capital"),
+    ("Clifford Sosin / CAS Investment", 1697591, "CAS INVESTMENT", "CAS Investment Partners"),
+    ("AltaRock Partners", 1631014, "ALTAROCK", "AltaRock Partners"),
+    ("Francois Rochon / Giverny Capital", 1641864, "GIVERNY CAPITAL INC", "Giverny Capital"),
+    ("Leon Cooperman", 898382, "COOPERMAN", "Cooperman Leon"),
+    ("Leon Cooperman", 898202, "OMEGA ADVISORS", "Omega Advisors"),                     # his fund, before it closed in 2018
+    ("Bryan Lawrence / Oakcliff Capital", 1657335, "OAKCLIFF", "Oakcliff Capital"),
+    ("Bill Miller / Miller Value Partners", 1135778, "MILLER VALUE", "Miller Value Partners"),
+    ("Pat Dorsey / Dorsey Asset Management", 1671657, "DORSEY ASSET", "Dorsey Asset Management"),
+    ("Chris Hohn / TCI", 1647251, "TCI FUND", "TCI Fund Management"),
+    ("Chris Hohn / TCI", 1362598, "INVESTMENT FUND MANAGEMENT (UK)", "Children's Investment Fund Management"),   # earlier filer
+    ("AKO Capital", 1376879, "AKO CAPITAL", "AKO Capital"),
+    ("Hillman Capital Management", 1162781, "HILLMAN CAPITAL", "Hillman Capital Management"),
+    ("Triple Frond Partners", 1454502, "TRIPLE FROND", "Triple Frond"),
+    ("Tom Bancroft / Makaira Partners", 1540866, "MAKAIRA", "Makaira Partners"),
+    ("Greg Alexander / Conifer Management", 1773994, "CONIFER MANAGEMENT", "Conifer Management"),
+    ("John Rogers / Ariel Investments", 936753, "ARIEL INVESTMENTS", "Ariel Investments"),
+    ("David Abrams / Abrams Capital", 1358706, "ABRAMS CAPITAL MANAGEMENT", "Abrams Capital Management"),
+    ("Dennis Hong / ShawSpring Partners", 1766908, "SHAWSPRING", "ShawSpring Partners"),
+    ("Sarah Ketterer / Causeway Capital", 1165797, "CAUSEWAY CAPITAL", "Causeway Capital Management"),
+    ("Dodge & Cox", 200217, "DODGE & COX", "Dodge & Cox"),
+    ("Francis Chou / Chou Associates", 1389403, "CHOU ASSOCIATES", "Chou Associates"),
+    ("Samantha McLemore / Patient Capital", 1854794, "PATIENT CAPITAL MANAGEMENT", "Patient Capital Management"),
+    ("Polen Capital", 1034524, "POLEN CAPITAL", "Polen Capital Management"),
+    ("First Pacific Advisors", 1377581, "FIRST PACIFIC ADVISORS", "First Pacific Advisors"),
+    ("Mairs & Power", 1070134, "MAIRS & POWER", "Mairs & Power"),
+    ("John Armitage / Egerton Capital", 1581811, "EGERTON CAPITAL", "Egerton Capital"),
+    ("Vulcan Value Partners", 1556785, "VULCAN VALUE", "Vulcan Value Partners"),
+    ("Robert Vinall / RV Capital", 1766596, "RV CAPITAL", "RV Capital"),
+    ("Josh Tarasoff / Greenlea Lane", 1766504, "GREENLEA LANE", "Greenlea Lane"),
+    ("Kahn Brothers", 1039565, "KAHN BROTHERS", "Kahn Brothers"),
+    ("Harry Burn / Sound Shore", 820124, "SOUND SHORE MANAGEMENT", "Sound Shore Management"),
+    ("William Von Mueffling / Cantillon", 1279936, "CANTILLON", "Cantillon Capital Management"),
+    ("Jensen Investment Management", 1106129, "JENSEN INVESTMENT", "Jensen Investment Management"),
+    ("Torray", 98758, "TORRAY", "Torray"),
+    ("Yacktman Asset Management", 905567, "YACKTMAN", "Yacktman Asset Management"),
+    ("Lindsell Train", 1484150, "LINDSELL TRAIN", "Lindsell Train"),
+    ("Richard Pzena / Pzena Investment", 1027796, "PZENA INVESTMENT", "Pzena Investment Management"),
+    ("David Katz / Matrix Asset Advisors", 1016287, "MATRIX ASSET ADVISORS", "Matrix Asset Advisors"),
+    ("Robert Olstein / Olstein Capital", 947996, "OLSTEIN CAPITAL", "Olstein Capital Management"),
+    ("Greenhaven Associates", 846222, "GREENHAVEN ASSOCIATES", "Greenhaven Associates"),
+]
+INVESTORS += DATAROMA
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "13f"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -89,8 +149,11 @@ def resolve(label, cik, must, search):
         try:
             name = Company(cik).name or ""
             if must is None or must in name.upper():
-                return cik, name
-            log(f"  {label}: CIK {cik} is '{name}', not '{must}'; searching by name")
+                if search is None or len(Company(cik).get_filings(form=["13F-HR", "13F-HR/A"])):
+                    return cik, name
+                log(f"  {label}: CIK {cik} ({name}) has no 13F reports; searching by name")
+            else:
+                log(f"  {label}: CIK {cik} is '{name}', not '{must}'; searching by name")
         except Exception as e:
             log(f"  {label}: CIK {cik} lookup failed ({e}); searching by name")
     hit = edgar_name_search(search, must)
@@ -131,9 +194,17 @@ def edgar_name_search(name, must):
         m = re.search(r"CIK=(\d{10})", html)
         n = re.search(r'<span class="companyName">\s*([^<]+)', html)
         rows = [(m.group(1), n.group(1))] if m and n else []
-    for cik, nm in rows:
-        if must in nm.upper():
-            return int(cik), nm.strip()
+    hits = [(int(c), html_text.unescape(nm.strip())) for c, nm in rows if must in html_text.unescape(nm).upper()]
+    if len(hits) > 1:      # several filers share the name: take the one with the most holdings reports
+        def reports(cik):
+            try:
+                time.sleep(0.2)
+                return len(Company(cik).get_filings(form=["13F-HR", "13F-HR/A"]))
+            except Exception:
+                return 0
+        hits = sorted(hits[:12], key=lambda h: -reports(h[0]))
+    if hits:
+        return hits[0]
     log(f"  EDGAR name search for '{name}': {len(rows)} results, none containing '{must}'")
     return None
 
@@ -150,16 +221,39 @@ def done_accessions(path):
     return seen
 
 
+def save_list(rows, keep_others):
+    """Write investors.csv; with keep_others, rows of investors not run this time stay."""
+    if keep_others and (OUT / "investors.csv").exists():
+        with open(OUT / "investors.csv") as f:
+            old = [(r["label"], int(r["cik"]) if r["cik"] else None, r["sec_name"]) for r in csv.DictReader(f)]
+        done = {(l, c) for l, c, _ in rows}
+        rows = [r for r in old if (r[0], r[1]) not in done] + rows
+    with open(OUT / "investors.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["label", "cik", "sec_name"])
+        w.writerows(rows)
+
+
 def main():
     global IDENTITY
     ident = (ROOT / "identity.txt").read_text().strip()
     IDENTITY = ident
     set_identity(ident)
     only = {int(a) for a in sys.argv[1:] if a.isdigit()}   # optional: only these CIKs
+    have = {}
+    if (OUT / "investors.csv").exists():
+        with open(OUT / "investors.csv") as f:
+            for r in csv.DictReader(f):
+                if r["cik"]:
+                    have[r["label"]] = have.get(r["label"], 0) + 1
+    if "--new" in sys.argv:       # only names not downloaded before (all their CIKs)
+        todo = [x for x in INVESTORS if x[0] not in have]
+        only = {-1}               # keep the rows of everyone else in investors.csv
+        log(f"{len(todo)} new names to download")
+    else:
+        todo = [x for x in INVESTORS if not only or x[1] in only]
     rows = []
-    for label, cik, must, search in INVESTORS:
-        if only and cik not in only:
-            continue
+    for label, cik, must, search in todo:
         cik, name = resolve(label, cik, must, search)
         rows.append((label, cik, name))
         if not cik:
@@ -198,16 +292,9 @@ def main():
                 if (i + 1) % 20 == 0:
                     log(f"  {label}: {i + 1}/{n}")
         log(f"DONE {label}: {new} new reports saved")
-    if only and (OUT / "investors.csv").exists():   # keep the rows of investors not run this time
-        with open(OUT / "investors.csv") as f:
-            old = [(r["label"], int(r["cik"]) if r["cik"] else None, r["sec_name"]) for r in csv.DictReader(f)]
-        done = {(l, c) for l, c, _ in rows}
-        rows = [r for r in old if (r[0], r[1]) not in done] + rows
-    with open(OUT / "investors.csv", "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["label", "cik", "sec_name"])
-        w.writerows(rows)
-    log("ALL DONE")
+    save_list(rows, bool(only))
+    missing = [r[0] for r in rows if not r[1]]
+    log(f"ALL DONE: {len(rows)} names" + (f"; NOT FOUND: {', '.join(missing)}" if missing else ""))
 
 
 if __name__ == "__main__":

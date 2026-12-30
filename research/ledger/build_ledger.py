@@ -43,9 +43,11 @@ Outputs: data/ledger_quarters.parquet (investor x quarter x company),
 Run from ~/quantin:  python research/ledger/build_ledger.py
 """
 import csv
+import os
 
 import duckdb
 
+NAME = os.environ.get("LEDGER", "ledger")     # LEDGER=ledger80 writes data/ledger80_*.parquet and leaves the original files alone
 LAST_DAY = "2026-11-16"
 STILL_FILING = "2026-06-30"     # an investor whose last report is before this has stopped filing
 con = duckdb.connect()
@@ -273,9 +275,9 @@ con.execute("""CREATE OR REPLACE TABLE ledger AS SELECT *,
     CASE WHEN exit_unknown THEN today_px / buy_px - 1 END AS ret_if_held
   FROM ledger""")
 
-con.execute("COPY q TO 'data/ledger_quarters.parquet' (FORMAT PARQUET)")
-con.execute("COPY ledger TO 'data/ledger_positions.parquet' (FORMAT PARQUET)")
-con.execute("COPY options TO 'data/ledger_options.parquet' (FORMAT PARQUET)")
+con.execute(f"COPY q TO 'data/{NAME}_quarters.parquet' (FORMAT PARQUET)")
+con.execute(f"COPY ledger TO 'data/{NAME}_positions.parquet' (FORMAT PARQUET)")
+con.execute(f"COPY options TO 'data/{NAME}_options.parquet' (FORMAT PARQUET)")
 
 print(con.execute("""SELECT count(*) positions, count(DISTINCT investor) investors, count(ticker) priced_ticker,
   count(buy_px) with_buy_price, count(*) FILTER (WHERE buy_date_known) buy_date_known,
