@@ -25,3 +25,10 @@ Periods: Jul 1963 - Dec 2011 (never used by us), 2012-2023, 2024 on.
 | L8 | Big companies with the best past-year price rise | Ahead by about 3 points to 2011, about 1 after |
 
 If L1 comes out at zero or below, v6's lead is a product of its period and I will say so in the morning report.
+
+## Added 2026-12-30 06:28 UTC, after seeing L1-L8 and before running F1
+
+| # | Question | Guess |
+|---|---|---|
+| F1 | How much of v6's 2012-23 lead do the known, published patterns explain (market, size, cheapness, profitability, slow asset growth, past-year winners)? | About half. The unexplained part is 3 to 4 points a year with a t-value near 2 |
+| F2 | The same for Eight | Unexplained part 6 to 8 points, t-value 2 to 2.5 (it was picked on these years, so this flatters it) |
