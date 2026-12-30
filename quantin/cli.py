@@ -231,6 +231,13 @@ def cmd_paper(args):
 
 
 
+def cmd_lab(args):
+    """Value the forward-lab rules to the latest prices and show the scoreboard."""
+    from . import lab
+    print(lab.update(args.as_of).read_text())
+
+
+
 def cmd_refresh(args):
     """Download fresh data and update the paper portfolio (run on the Mac)."""
     from . import refresh
@@ -303,6 +310,9 @@ def main(argv=None):
     rf.add_argument("--accounts", action="store_true", help="also refresh SEC accounts and build due check screens")
     rf.add_argument("--skip-download", action="store_true", help="rebuild from the files already downloaded")
     rf.set_defaults(fn=cmd_refresh)
+
+    lb = sub.add_parser("lab", help="the forward lab: rules fixed in advance, run forward next to v6")
+    lb.add_argument("--as-of"); lb.set_defaults(fn=cmd_lab)
 
     nb = sub.add_parser("numbers", help="export the rule's numbers for the council's case files")
     nb.add_argument("--as-of"); nb.set_defaults(fn=cmd_numbers)
