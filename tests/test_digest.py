@@ -33,3 +33,18 @@ def test_inbox_grows_without_duplicates_and_catches_up(tmp_path):
     assert go(date(2027, 1, 20), G, F, A, B, C, E)["new"] == 1                                       # three weeks later, nothing missed
     rows = list(csv.DictReader(open(tmp_path / "desk/inbox.csv"))); assert len(rows) == 3
     page = (tmp_path / "desk/inbox.md").read_text(); assert "**TST** (held): past accounts can't be relied on" in page and "will miss the deadline" in page
+
+
+def test_a_dead_connection_is_reported_not_hidden(tmp_path):
+    """On 30 Dec 2026 every request failed on the Mac (no certificates) and the log only said 'could not read 83'."""
+    import pytest
+    (tmp_path / "desk").mkdir(); (tmp_path / "desk/watchlist.txt").write_text("\n".join(f"T{i:02d}" for i in range(12)))
+    def dead(c): raise OSError("certificate verify failed")
+    with pytest.raises(RuntimeError, match="certificate verify failed"): digest.run(tmp_path, "x@y.z", fetch=dead, today=date(2026, 12, 30), numbers={f"T{i:02d}": i + 1 for i in range(12)})
+    assert not (tmp_path / "desk/inbox.csv").exists()
+
+
+def test_every_fetch_uses_the_shared_opener():
+    from pathlib import Path
+    bad = [str(f) for f in Path("quantin").rglob("*.py") if "urlopen(" in f.read_text() and f.name != "net.py"]
+    assert not bad

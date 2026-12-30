@@ -26,3 +26,15 @@ def test_a_check_is_due_once_its_day_has_passed_and_has_a_price(tmp_path, monkey
     assert refresh.checks_due("2027-03-31") == [] and refresh.checks_due("2027-04-02") == ["2027-03-31"]
     monkeypatch.setattr(core, "latest_price_date", lambda: "2027-03-30")
     assert refresh.checks_due("2027-04-02") == []
+
+
+def test_record_commits_without_a_git_name_and_says_why_it_fails(tmp_path, monkeypatch):
+    """On 30 Dec 2026 the nightly commit failed silently: git had no name set and could not guess one on that network."""
+    import subprocess
+    from quantin import record
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null"); monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null"); g = lambda *a: subprocess.run(["git", "-C", str(tmp_path), *a], capture_output=True, text=True, check=True).stdout
+    g("init", "-q"); (tmp_path / "paper").mkdir(); (tmp_path / "paper/a").write_text("1"); g("add", "."); g("-c", "user.name=Sid", "-c", "user.email=s@x.y", "commit", "-qm", "first"); g("config", "user.useConfigOnly", "true")
+    assert record.commit(["paper", "lab"], "again", tmp_path) == "nothing new"
+    (tmp_path / "paper/a").write_text("2"); (tmp_path / "other").write_text("mine"); g("add", "other")
+    assert record.commit(["paper", "lab"], "again", tmp_path) == "committed" and g("log", "-1", "--format=%an %s").strip() == "Sid again" and "other" in g("status", "--short")
+    (tmp_path / "paper/a").write_text("3"); (tmp_path / ".git/index.lock").write_text(""); assert record.commit(["paper"], "x", tmp_path).startswith("failed: ")

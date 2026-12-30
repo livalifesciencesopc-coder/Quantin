@@ -7,6 +7,8 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 
+from ..net import open_url
+
 FORMS = ["8-K", "NT 10-Q", "NT 10-K", "SC 13D", "SCHEDULE 13D"]
 FEED = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type={form}&company=&dateb=&owner=include&start=0&count=100&output=atom"
 TICKERS = "https://www.sec.gov/files/company_tickers.json"
@@ -28,7 +30,7 @@ FORM_LEVEL = {"NT 10-Q": "council", "NT 10-K": "council", "SC 13D": "triage", "S
 
 def _get(url: str, ua: str, timeout: int = 30) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept-Encoding": "identity"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with open_url(req, timeout=timeout) as r:
         return r.read()
 
 

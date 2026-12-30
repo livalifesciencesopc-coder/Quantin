@@ -86,14 +86,15 @@ def run(repo: Path, ua: str, fetch=None, today: date | None = None, numbers: dic
     last = max((r["filed"] for r in old), default=None)
     since = min(last, (today - timedelta(days=3)).isoformat()) if last else (today - timedelta(days=FIRST_LOOK_DAYS)).isoformat()
     who = universe.watched(repo) | candidates(repo); num = numbers if numbers is not None else ciks(who); fetch = fetch or (lambda c: json.loads(sec._get(URL.format(cik=c), ua)))
-    new, failed = [], []
+    new, failed, why = [], [], ""
     for t in sorted(who):
         if t not in num: failed.append(t); continue
         for attempt in range(2):
             try: new += [r for r in parse(fetch(num[t]), t, since) if (r["accession"], t) not in seen]; break
-            except Exception:
-                if attempt: failed.append(t)
+            except Exception as x:
+                if attempt: failed.append(t); why = f"{type(x).__name__}: {x}"
                 else: time.sleep(1)
+        if len(failed) >= 10 and not new and len(failed) == sorted(who).index(t) + 1: raise RuntimeError(f"the SEC could not be read ({why[:160]})")      # nothing works: say why and stop
         if numbers is None: time.sleep(0.12)                       # the SEC allows 10 requests a second
     new.sort(key=lambda r: (r["filed"], RANK[r["level"]], r["ticker"]))
     if new:

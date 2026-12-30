@@ -7,6 +7,9 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import record
+from ..net import open_url
+
 TRADE_FIELDS = ["id", "made_utc", "ticker", "desk", "category", "action", "weight", "price_at_call", "event_id", "event", "usd"]
 
 
@@ -20,14 +23,14 @@ class Notifier:
         h = {"Title": title.encode("ascii", "ignore").decode(), "Priority": priority}
         if url: h["Click"] = url
         try:
-            urllib.request.urlopen(urllib.request.Request(f"https://ntfy.sh/{self.topic}", data=text.encode(), headers=h), timeout=20)
+            open_url(urllib.request.Request(f"https://ntfy.sh/{self.topic}", data=text.encode(), headers=h), timeout=20)
         except Exception as e:
             self.log(f"ntfy failed: {e}")
 
 
 def heartbeat(url: str, fail: bool = False) -> None:
     if not url: return
-    try: urllib.request.urlopen(url + ("/fail" if fail else ""), timeout=15)
+    try: open_url(url + ("/fail" if fail else ""), timeout=15)
     except Exception: pass
 
 
@@ -61,7 +64,8 @@ def git_sync(repo: Path, message: str, push: bool = True, log=print) -> None:
     try:
         g("add", "desk")
         if g("diff", "--cached", "--quiet").returncode == 0: return
-        g("commit", "-q", "-m", message)
+        r = g(*record.identity(repo), "commit", "-q", "-m", message)
+        if r.returncode != 0: log(f"git commit failed: {(r.stderr or r.stdout).strip()[:200]}"); return
         if push:
             r = g("pull", "--rebase", "-q")
             if r.returncode != 0:

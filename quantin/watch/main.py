@@ -12,6 +12,7 @@ import logging
 import time
 from datetime import datetime, timezone
 
+from .. import net
 from . import ai, casefile, council, market, sec, universe
 from .outbox import Notifier, git_sync, heartbeat, write_call
 from .settings import Settings
@@ -111,7 +112,7 @@ class Watcher:
         import websockets
         while True:
             try:
-                async with websockets.connect(market.NEWS_WS, ping_interval=30) as ws:
+                async with websockets.connect(market.NEWS_WS, ping_interval=30, ssl=net.context()) as ws:
                     await ws.send(json.dumps({"action": "auth", "key": self.s.alpaca_key, "secret": self.s.alpaca_secret}))
                     await ws.send(json.dumps({"action": "subscribe", "news": ["*"]}))
                     async for raw in ws:

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import csv
 import json
-import subprocess
 from datetime import date
 from pathlib import Path
 
@@ -58,11 +57,9 @@ def _append(f: Path, fields: list[str], row: dict) -> None:
 
 
 def _commit(msg: str, files: list[Path]) -> None:
-    try:
-        subprocess.run(["git", "add", *map(str, files)], check=True, capture_output=True)
-        subprocess.run(["git", "commit", "-q", "-m", msg, "--", *map(str, files)], check=True, capture_output=True)
-    except Exception as e:          # the call is still on disk; the next paper commit picks it up
-        print(f"  (git commit skipped: {e})")
+    from . import record
+    r = record.commit(files, msg)
+    if r.startswith("failed"): print(f"  (git commit {r})")          # the call is still on disk; the next paper commit picks it up
 
 
 def config() -> dict:

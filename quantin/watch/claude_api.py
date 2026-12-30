@@ -12,6 +12,8 @@ import urllib.error
 import urllib.request
 from types import SimpleNamespace
 
+from ..net import open_url
+
 URL = "https://api.anthropic.com/v1/messages"
 RETRY = {408, 409, 429, 500, 502, 503, 504, 529}
 PAUSES = 6                                                  # how often a paused turn may be continued
@@ -35,7 +37,7 @@ class Client:
 
     def _send(self, body: dict) -> dict:
         req = urllib.request.Request(URL, data=json.dumps(body).encode(), headers={"x-api-key": self._key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r: return json.loads(r.read())
+        with open_url(req, timeout=self.timeout) as r: return json.loads(r.read())
 
     def _call(self, body: dict) -> dict:
         for n in range(1, self.tries + 1):

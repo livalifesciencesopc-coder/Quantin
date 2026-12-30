@@ -176,12 +176,9 @@ def screens(dates: list[str]) -> None:
 
 
 def commit_paper(report: Path) -> None:
-    try:
-        subprocess.run(["git", "add", "paper"] + [f for f in ("lab", "desk/rule_numbers.csv", "desk/scoreboard.md", "desk/inbox.csv", "desk/inbox.md", "desk/candidates.csv") if Path(f).exists()], check=True, capture_output=True)
-        r = subprocess.run(["git", "commit", "-q", "-m", f"Paper portfolio update {report.stem}"], capture_output=True, text=True)
-        log("  paper record committed" if r.returncode == 0 else "  paper record: nothing new to commit")
-    except Exception as e:
-        log(f"  could not commit the paper record: {e}")
+    from . import record
+    try: log("  paper record: " + record.commit(["paper", "lab", "desk"], f"Paper portfolio update {report.stem}"))
+    except Exception as e: log(f"  paper record: failed to commit ({type(e).__name__}: {e})")
 
 
 def notify(title: str, text: str) -> None:

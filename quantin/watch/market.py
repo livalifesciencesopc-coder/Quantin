@@ -7,6 +7,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from ..net import open_url
+
 NEWS_WS = "wss://stream.data.alpaca.markets/v1beta1/news"
 SNAPSHOTS = "https://data.alpaca.markets/v2/stocks/snapshots?symbols={symbols}&feed=iex"
 NEWS_REST = "https://data.alpaca.markets/v1beta1/news?symbols={symbols}&limit=10"
@@ -55,7 +57,7 @@ def snapshots(symbols: list[str], key: str, secret: str) -> dict:
     out = {}
     for i in range(0, len(symbols), 100):
         url = SNAPSHOTS.format(symbols=",".join(symbols[i:i + 100]))
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers(key, secret)), timeout=30) as r:
+        with open_url(urllib.request.Request(url, headers=headers(key, secret)), timeout=30) as r:
             out.update(json.loads(r.read()))
     return out
 
@@ -87,7 +89,7 @@ def price_events(moves: dict[str, float], watched: set[str], threshold: float, d
 
 def recent_news(symbol: str, key: str, secret: str) -> list[dict]:
     try:
-        with urllib.request.urlopen(urllib.request.Request(NEWS_REST.format(symbols=symbol), headers=headers(key, secret)), timeout=30) as r:
+        with open_url(urllib.request.Request(NEWS_REST.format(symbols=symbol), headers=headers(key, secret)), timeout=30) as r:
             return json.loads(r.read()).get("news", [])
     except Exception:
         return []

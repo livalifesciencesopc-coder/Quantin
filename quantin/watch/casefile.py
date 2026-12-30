@@ -10,6 +10,7 @@ import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
 
+from ..net import open_url
 from . import market, universe
 
 FRED = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"
@@ -17,7 +18,7 @@ BARS = "https://data.alpaca.markets/v2/stocks/{s}/bars?timeframe=1Day&start={sta
 
 
 def _get(url: str, headers: dict, timeout: int = 30) -> bytes:
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+    with open_url(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
         return r.read()
 
 
