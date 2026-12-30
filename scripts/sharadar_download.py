@@ -30,7 +30,8 @@ for t in TABLES:
     except urllib.error.HTTPError as e:
         if e.code not in (301, 302, 303, 307, 308):
             body = e.read().decode(errors="replace").replace(KEY, "KEY")
-            sys.exit(f"{t}: HTTP {e.code} from Sharadar:\n{body[:800]}")
+            print(f"{t}: HTTP {e.code} from Sharadar:\n{body[:800]}")
+            sys.exit(3 if e.code in (401, 402, 403) else 1)      # 3 = refused (plan lapsed or doesn't cover this); retrying won't help
         link = e.headers["Location"]
     dest = os.path.join(OUT, f"{t}_full.zip")
     print(f"{t}: downloading to {dest} ...", flush=True)

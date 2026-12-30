@@ -20,7 +20,7 @@ Inputs (all point-in-time: only what was public on each check date):
   data/sharadar/tickers.parquet      industry and SIC codes
   data/_work/px_v3.parquet           daily prices for the checks
   data/_work/monthly_sep.parquet     monthly dollar volume (market-value sanity test)
-  data/sharadar/stocks.parquet       daily prices for daily valuation
+  data/_work/px_live.parquet         daily prices for daily valuation (Sharadar; free Yahoo prices for days it doesn't cover)
 
 These numbers must not be changed. tests/test_core.py fails if they are.
 """
@@ -214,7 +214,7 @@ def plain_top(ar: Arrays, largest: int = 100) -> list[dict]:
 def daily_prices(tickers, start: str, end: str) -> pd.DataFrame:
     """Daily dividend-adjusted closes, one column per ticker, carried forward over gaps."""
     tl = "','".join(sorted(set(tickers)))
-    px = duckdb.connect().execute(f"""SELECT ticker, date, closeadj FROM 'data/sharadar/stocks.parquet'
+    px = duckdb.connect().execute(f"""SELECT ticker, date, closeadj FROM '{PRICES}'
       WHERE date >= DATE '{start}' AND date <= DATE '{end}' AND closeadj > 0 AND ticker IN ('{tl}')""").df()
     p = px.pivot(index="date", columns="ticker", values="closeadj"); p.index = pd.to_datetime(p.index)
     return p.sort_index().ffill()
@@ -236,5 +236,15 @@ def daily_value(checks: list[dict], end: str) -> pd.Series:
 
 
 def latest_price_date() -> str:
-    d = duckdb.connect().execute("SELECT max(date) FROM 'data/sharadar/stocks.parquet'").fetchone()[0]
+    """The last day with prices for at least 100 stocks (a stray row or two doesn't count)."""
+    d = duckdb.connect().execute(f"""SELECT max(date) FROM (SELECT date FROM '{PRICES}' WHERE date > (SELECT max(date) FROM '{PRICES}') - INTERVAL 40 DAY
+        GROUP BY 1 HAVING count(*) >= 100)""").fetchone()[0]
     return str(d)[:10]
+
+
+def stale(tickers, end: str, days: int = 4) -> list[str]:
+    """Stocks whose last price is more than `days` days before `end`: they are carried at their last price."""
+    tl = "','".join(sorted(set(tickers)))
+    r = duckdb.connect().execute(f"""SELECT ticker, max(date) d FROM '{PRICES}' WHERE ticker IN ('{tl}') AND date <= DATE '{end}' AND date > DATE '{end}' - INTERVAL 400 DAY GROUP BY 1""").df()
+    last = {t: pd.Timestamp(d) for t, d in zip(r.ticker, r.d)}
+    return sorted(t for t in set(tickers) if t not in last or (pd.Timestamp(end) - last[t]).days > days)

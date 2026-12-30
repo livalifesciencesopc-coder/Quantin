@@ -61,6 +61,26 @@ def _weekends(index: pd.DatetimeIndex) -> list:
     return list(s.groupby([iso.year.values, iso.week.values]).last().sort_values())
 
 
+def _complete(day, index: pd.DatetimeIndex) -> bool:
+    """Is `day` the last trading day of a week that is over? A Friday, or a later week has already traded."""
+    return day.weekday() == 4 or index[-1].isocalendar()[:2] > day.isocalendar()[:2]
+
+
+def _monday(d) -> pd.Timestamp:
+    return pd.Timestamp(d) - pd.Timedelta(days=pd.Timestamp(d).weekday())
+
+
+def deposits_due(started: str, day) -> int:
+    """One deposit at the start, then one for each later calendar week, counted on that week's last trading day."""
+    return 1 + int((_monday(day) - _monday(started)).days // 7)
+
+
+def _deposits_made(st: dict) -> int:
+    if "deposits_made" in st: return st["deposits_made"]
+    f = ROOT / "events.csv"
+    return sum(r["event"] == "deposit" for r in csv.DictReader(open(f))) if f.exists() else 0
+
+
 def _log(rows: list[dict]) -> None:
     f = ROOT / "events.csv"; new = not f.exists()
     with open(f, "a", newline="") as fh:
@@ -92,26 +112,34 @@ def update(as_of: str | None = None) -> Path:
     last = day(st["last"]); stop = day(end)
     first_run = st["deposited"] == 0
     todo = [(day(d), "check", d) for d in target if pd.Timestamp(d) > last and day(d) <= stop]
-    todo += [(w, "deposit", None) for w in _weekends(px.index) if last < w <= stop]
+    # each finished week is handled once, on its last trading day (known only after a holiday Friday has passed, so that day may equal `last`)
+    made = _deposits_made(st); idx = px.index[px.index <= stop]
+    done = pd.Timestamp(st["week_done"]) if "week_done" in st else _monday(st["last"]) - pd.Timedelta(days=7)
+    todo += [(w, "deposit", None) for w in _weekends(idx) if w >= last and _monday(w) > done and _complete(w, idx)]
     if first_run:
         todo = [t for t in todo if t[1] != "deposit"] + [(stop, "deposit", None)]
     missing = [f"{y}-{md}" for y in range(int(str(last)[:4]), int(end[:4]) + 1) for md in ("03-31", "09-30")
                if last < pd.Timestamp(f"{y}-{md}") <= stop and f"{y}-{md}" not in target]
+    if first_run: done = _monday(stop)
     for d, kind, ck in sorted(todo, key=lambda x: (x[0], x[1] == "deposit")):
+        if kind == "deposit" and not first_run: done = _monday(d)
         for p in PORTS: _move(st["ports"][p], px, last, d)
         last = d
         if kind == "check":
             for p in PORTS: st["ports"][p]["weights"] = target[ck][p]
             c = next(c for c in checks if c["date"] == ck)
             events.append(dict(date=str(d)[:10], event="check", detail=f"bought {c['bought'] or 'nothing'}; sold {c['sold'] or 'nothing'}"))
+        elif made >= deposits_due(st["started"], d) and not first_run:
+            events.append(dict(date=str(d)[:10], event="skipped", detail=f"no deposit: {made} already made, {deposits_due(st['started'], d)} due by now"))
         else:
+            made += 1
             if first_run and st["deposited"] == 0:
                 for p in PORTS: st["ports"][p]["value"] = 0.0
             for p in PORTS: st["ports"][p]["value"] += cfg["weekly_deposit"]
             st["deposited"] += cfg["weekly_deposit"]
             events.append(dict(date=str(d)[:10], event="deposit", detail=f"{cfg['weekly_deposit']:.0f} into each portfolio"))
     for p in PORTS: _move(st["ports"][p], px, last, stop)
-    st["last"] = str(stop)[:10]
+    st["last"] = str(stop)[:10]; st["deposits_made"] = made; st["week_done"] = str(done)[:10]
     sf.write_text(json.dumps(st, indent=1) + "\n")
     if events: _log(events)
     hf = ROOT / "history.csv"; new = not hf.exists()
@@ -136,6 +164,11 @@ def _report(st: dict, checks: list, ar, end: str, missing: list) -> Path:
     L = [f"# Quantin paper portfolio — {st['last']}", "",
          f"Prices as of {st['last']} ({age} days ago). Started {st['started']}. Deposited so far: ${dep:,.0f}. No real money.", ""]
     if age > 7: L += [f"**Data is {age} days old. Run the refresh before trusting these numbers.**", ""]
+    from . import topup
+    if topup.FILE.exists() and str(topup.last_sharadar_day()) < st["last"]:
+        L += [f"Prices after {topup.last_sharadar_day()} are free ones from Yahoo, checked against Sharadar on the days both have.", ""]
+    old = core.stale([t for p in ("core", "top100") for t in st["ports"][p]["weights"]], st["last"])
+    if old: L += [f"**No recent price for {', '.join(old[:15])}{' and more' if len(old) > 15 else ''}: carried at the last known price.**", ""]
     for m in missing: L += [f"**Check {m} is due but its screen is not built yet. Run `python -m quantin check`.**", ""]
     L += ["| Portfolio | Value | Gain on deposits |", "|---|---|---|"]
     for p in PORTS:

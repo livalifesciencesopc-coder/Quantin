@@ -42,7 +42,8 @@ def _stocks():
 
 
 @pytest.fixture
-def sdir(tmp_path):
+def sdir(tmp_path, monkeypatch):
+    monkeypatch.setattr(sharadar, "MIN_STOCKS", 1)          # the made-up list is tiny; the real one has 21,000
     if not shutil.which("unzip"):
         pytest.skip("unzip not installed")
     d = tmp_path / "sharadar"

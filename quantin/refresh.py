@@ -2,6 +2,7 @@
 
 Runs on the Mac (it needs the internet). Steps:
   1. Sharadar: download the full price, ticker and corporate-action files (about 1 GB) and convert them.
+     If the plan has lapsed, free Yahoo prices fill the days after Sharadar's last file (quantin/topup.py).
   2. Rebuild the derived price files the rule reads (data/_work/px_live.parquet, monthly_sep.parquet).
   3. S&P 500 with dividends (SPY) from yfinance.
   4. Paper portfolio update and report; the paper record is committed to git.
@@ -40,7 +41,9 @@ def sharadar(download: bool = True) -> None:
         for attempt in range(1, 4):          # a just-woken Mac often has a flaky connection
             try:
                 run([sys.executable, "scripts/sharadar_download.py", "tickers", "actions", "stocks"]); break
-            except subprocess.CalledProcessError:
+            except subprocess.CalledProcessError as e:
+                if e.returncode == 3:
+                    log("  Sharadar refused the download: the plan has lapsed or doesn't cover this. Not retrying."); break
                 if attempt == 3:
                     log("  download failed 3 times; carrying on with the prices already on file")
                 else:
@@ -49,13 +52,26 @@ def sharadar(download: bool = True) -> None:
         log(f"  {name}: " + ("unchanged" if n < 0 else f"{n:,} rows"))
 
 
+def free_prices() -> None:
+    """Yahoo prices for the days Sharadar doesn't cover. A failure here is never fatal."""
+    from . import topup
+    try:
+        r = topup.build()
+        log(f"  {r['note']}" if r["note"] else f"  free prices for {r['stocks']} stocks, {topup.last_sharadar_day()} to {r['to']}")
+        if r["problems"]:
+            p = r["problems"]; log(f"  left as they were: {', '.join(f'{t} ({w})' for t, w in list(p.items())[:12])}" + (f" and {len(p) - 12} more" if len(p) > 12 else ""))
+    except Exception as e:
+        log(f"  free prices failed ({type(e).__name__}: {e}); using what is on file")
+
+
 def derived() -> None:
+    from . import topup
     con = duckdb.connect(); con.execute("SET preserve_insertion_order=false")
     w = Path("data/_work"); w.mkdir(exist_ok=True)
-    con.execute(f"""COPY (SELECT ticker, date, closeunadj, closeadj FROM 'data/sharadar/stocks.parquet' WHERE date >= DATE '2011-01-01')
+    con.execute(f"""COPY (SELECT ticker, date, closeunadj, closeadj FROM ({topup.union_sql('ticker, date, closeunadj, closeadj')}) WHERE date >= DATE '2011-01-01')
       TO '{w}/px_live.parquet.part' (FORMAT PARQUET)""")
     con.execute(f"""COPY (WITH r AS (SELECT ticker, date, closeadj, closeunadj, close, volume,
-          closeadj / lag(closeadj) OVER (PARTITION BY ticker ORDER BY date) - 1 ret FROM 'data/sharadar/stocks.parquet' WHERE closeadj > 0)
+          closeadj / lag(closeadj) OVER (PARTITION BY ticker ORDER BY date) - 1 ret FROM ({topup.union_sql('ticker, date, closeadj, closeunadj, close, volume')}) WHERE closeadj > 0)
       SELECT ticker, date_trunc('month', date)::DATE m, max(date) last_day, arg_max(closeadj, date) adj, arg_max(closeunadj, date) px,
              max(closeadj) hi, sum(close * volume) dollar_volume, sum(ret * ret) ssq, count(*) nd FROM r GROUP BY 1, 2)
       TO '{w}/monthly_sep.parquet.part' (FORMAT PARQUET)""")
@@ -113,6 +129,7 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
     try:
         log("1/4 Sharadar prices" + (" (no download; converting any zip already here)" if skip_download else ""))
         sharadar(download=not skip_download)
+        log("   Free prices for days Sharadar doesn't cover"); free_prices()
         log("2/4 Derived price files"); derived()
         log("3/4 S&P 500"); 
         try: spy()
