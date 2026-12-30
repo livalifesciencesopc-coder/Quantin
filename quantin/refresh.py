@@ -228,6 +228,11 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
             except Exception as e: log(f"  accounts update failed, old data kept ({type(e).__name__}: {e})")
         from . import cleanup
         log("   Cleanup"); cleanup.run(log=log)
+        try:
+            from . import dashboard
+            log(f"  page written: {dashboard.write()}")
+        except Exception as e:
+            log(f"  page failed ({type(e).__name__}: {e})")
         first = report.read_text().splitlines()
         line = next((l for l in first if l.startswith("| Core rule")), "")
         log(f"Done in {time.time() - t0:.0f}s. Report: {report}")

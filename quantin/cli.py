@@ -231,6 +231,17 @@ def cmd_paper(args):
 
 
 
+def cmd_page(args):
+    from . import dashboard
+    print(f"Wrote {dashboard.write()}. Double-click it, or run: open Quantin.html")
+
+
+def cmd_inbox(args):
+    from .watch import digest
+    r = digest.run(Path("."), _identity(args))
+    print(f"{r['new']} new filings by {r['companies']} companies ({len(r['serious'])} serious). See desk/inbox.md." + (f" Could not read: {', '.join(r['failed'][:10])}" if r["failed"] else ""))
+
+
 def cmd_lab(args):
     """Value the forward-lab rules to the latest prices and show the scoreboard."""
     from . import lab
@@ -311,6 +322,8 @@ def main(argv=None):
     rf.add_argument("--skip-download", action="store_true", help="rebuild from the files already downloaded")
     rf.set_defaults(fn=cmd_refresh)
 
+    pg = sub.add_parser("page", help="rewrite Quantin.html, the fund on one page"); pg.set_defaults(fn=cmd_page)
+    ib = sub.add_parser("inbox", help="read new SEC filings by the companies Quantin follows"); ib.add_argument("--identity"); ib.set_defaults(fn=cmd_inbox)
     lb = sub.add_parser("lab", help="the forward lab: rules fixed in advance, run forward next to v6")
     lb.add_argument("--as-of"); lb.set_defaults(fn=cmd_lab)
 

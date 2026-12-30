@@ -1,0 +1,41 @@
+"""The one-page view: right headline, escaped text, nothing loaded from elsewhere, one broken part doesn't take the page down."""
+import csv
+import json
+import re
+from datetime import date
+
+import pytest
+
+from quantin import dashboard
+
+
+@pytest.fixture
+def fund(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for d in ("paper", "desk", "lab", "logs"): (tmp_path / d).mkdir()
+    port = lambda v, w: {"value": v, "weights": w}
+    (tmp_path / "paper/state.json").write_text(json.dumps({"started": "2026-11-16", "last": "2026-12-29", "deposited": 100.0, "deposits_made": 8, "week_done": "2026-12-21",
+        "ports": {"core": port(110.0, {"AAA": 0.7, "BBB": 0.3}), "top100": port(105.0, {"AAA": 1.0}), "sp500": port(103.0, {"SPY": 1.0})}}))
+    (tmp_path / "paper/config.json").write_text('{"weekly_deposit": 19231}')
+    (tmp_path / "paper/history.csv").write_text("date,deposited,core,top100,sp500\n2026-11-16,50,50,50,50\n2026-12-29,100,110,105,103\n")
+    with open(tmp_path / "desk/rule_numbers.csv", "w", newline="") as f:
+        w = csv.writer(f); w.writerow(["ticker", "co_name", "check_date", "rule_passes", "failed_checks_in_row"]); w.writerows([["AAA", "<script>alert(1)</script>", "2026-09-30", "True", 0], ["BBB", "BEE CO /DE/", "2026-09-30", "False", 3]])
+    (tmp_path / "logs/refresh.log").write_text("2026-12-28 02:43 Refresh started\n2026-12-28 02:44   old thing failed\n2026-12-30 02:43 Refresh started\n2026-12-30 02:43   download failed (attempt 1); trying again\n2026-12-30 02:44   SPY failed, using the old file: x\n")
+    return tmp_path
+
+
+def test_page(fund):
+    t = dashboard.write(today=date(2026, 12, 30)).read_text()
+    assert "7.0 points ahead of the S&amp;P 500" in t and "$110" in t and "Passes" in t and "Missed the last 3 checks, sold after 4" in t and "Bee Co<" in t
+    assert "<script>alert(1)" not in t.lower() and not re.search(r"<(script|link|img)[^>]+(src|href)=", t)      # nothing from outside
+    assert "Next deposit of $19,231" in t and "15 Jan 2027" in t                                                # 8 made, 7 due by 1 Jan
+    data = json.loads(re.search(r'id="fund-data">(.*?)</script>', t).group(1)); assert data["series"][0]["values"] == [0.0, 10.0]
+
+
+def test_problems_come_from_the_last_run_only(fund):
+    when, bad = dashboard.last_run(); assert when == "2026-12-30 02:43" and bad == ["SPY failed, using the old file: x"]
+
+
+def test_a_broken_part_is_named_and_the_rest_survives(fund):
+    (fund / "desk/calls.csv").write_text("nonsense\n1\n")
+    t = dashboard.write(today=date(2026, 12, 30)).read_text(); assert "could not be built" in t and "What it holds" in t
