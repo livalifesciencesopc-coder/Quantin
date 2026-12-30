@@ -28,12 +28,13 @@ class Watcher:
         self.budget = ai.Budget(self.store, s.monthly_budget, self.notify)
         self.client = client
         if self.client is None and s.anthropic_key:
-            import anthropic
-            self.client = anthropic.Anthropic(api_key=s.anthropic_key)
+            from .claude_api import Client
+            self.client = Client(s.anthropic_key)
         self.queue: asyncio.Queue = asyncio.Queue()
-        self.started = time.time()
+        self.started = time.time(); self.last: dict | None = None      # the latest council decision, as JSON
 
     # ------------------------------------------------------------------ event handling (plain function, tested)
+    # levels: "council" = all four seats; "triage" = the cheap model decides whether it goes on; "reading" = the analyst alone, unless he wants a call
     def context(self) -> str:
         w = universe.holdings(self.s.repo)
         top = ", ".join(f"{t} {x:.1%}" for t, x in sorted(w.items(), key=lambda kv: -kv[1]))
@@ -62,7 +63,7 @@ class Watcher:
                                                        market.recent_news(ev["ticker"], self.s.alpaca_key, self.s.alpaca_secret)]
         case = casefile.build(self.s.repo, ev, self.s.sec_user_agent, (self.s.alpaca_key, self.s.alpaca_secret))
         result = council.deliberate(self.client, self.s, self.budget, case, ev, full=(level == "council"))
-        j = result["final"]
+        j = self.last = result["final"]
         outcome, row = self._decide(j, ev)
         journal = council.write_journal(self.s.repo, ev, case, result, outcome)
         if row: council.record_votes(self.s.repo, row["id"], result)

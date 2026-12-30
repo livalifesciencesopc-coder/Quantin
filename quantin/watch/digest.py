@@ -66,6 +66,7 @@ def parse(doc: dict, ticker: str, since: str) -> list[dict]:
 
 
 def candidates(repo: Path) -> set[str]:
+    """Companies on the fast-grower list, whatever the verdict: a pass can become wrong."""
     f = repo / "desk" / "candidates.csv"
     return {r["ticker"].strip().upper() for r in csv.DictReader(open(f)) if r.get("ticker")} if f.exists() else set()
 

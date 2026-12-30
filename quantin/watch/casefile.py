@@ -29,15 +29,30 @@ def html_to_text(raw: str) -> str:
     return re.sub(r"\n\s*\n+", "\n\n", txt).strip()
 
 
-def filing_text(index_url: str, ua: str, limit: int = 15000) -> str:
-    """Main document of an EDGAR filing, as plain text (first `limit` characters)."""
-    idx = _get(index_url, {"User-Agent": ua}).decode("utf-8", "replace")
-    docs = re.findall(r'href="(/Archives/edgar/data/[^"]+\.(?:htm|html|txt))"', idx, re.I)
-    docs = [d for d in docs if not re.search(r"index|R\d+\.htm", d, re.I)]
+def filing_docs(index_html: str) -> list[tuple[str, str]]:
+    """(document type, path) for each document listed on an EDGAR filing's index page, main document first."""
+    out = []
+    for row in re.findall(r"(?is)<tr.*?</tr>", index_html):
+        m = re.search(r'href="(?:/ix\?doc=)?(/Archives/edgar/data/[^"]+\.(?:htm|html|txt))"', row, re.I)
+        cells = [html_to_text(c) for c in re.findall(r"(?is)<td[^>]*>(.*?)</td>", row)]
+        if m and not re.search(r"-index|/R\d+\.htm", m.group(1), re.I): out.append((cells[3].upper() if len(cells) > 3 else "", m.group(1)))
+    return out
+
+
+def filing_text(url: str, ua: str, limit: int = 15000) -> str:
+    """A filing as plain text: its main document and, for a news filing, the press release attached to it (exhibit 99)."""
+    page = lambda u: _get(u, {"User-Agent": ua}).decode("utf-8", "replace")
+    if not re.search(r"-index\.html?$", url):                                   # a link to the main document: its index sits in the same folder
+        m = re.search(r"/data/(\d+)/(\d{10})(\d{2})(\d{6})/", url)
+        if not m: return html_to_text(page(url))[:limit]
+        url = url[:m.end()] + "-".join(m.groups()[1:]) + "-index.htm"
+    docs = filing_docs(page(url))
     if not docs: return "(main document not found)"
-    url = "https://www.sec.gov" + docs[0].replace("/ix?doc=", "")
-    text = html_to_text(_get(url, {"User-Agent": ua}).decode("utf-8", "replace"))
-    return text[:limit] + ("\n[... cut ...]" if len(text) > limit else "")
+    take = [docs[0]] + [d for d in docs[1:] if d[0].startswith("EX-99")][:1]; out = []
+    for kind, path in take:
+        text = html_to_text(page("https://www.sec.gov" + path)); room = limit // len(take)
+        out.append((f"[{kind}]\n" if kind else "") + text[:room] + ("\n[... cut ...]" if len(text) > room else ""))
+    return "\n\n".join(out)
 
 
 def parse_fred(text: str) -> list[tuple[str, float]]:
@@ -120,7 +135,7 @@ def build(repo: Path, ev: dict, sec_ua: str = "", alpaca: tuple[str, str] = ("",
     w = universe.holdings(repo)
     parts = [f"# Case file: {t}", f"## Event\n{ev.get('title')}\n{ev.get('url') or ''}"]
     x = ev.get("extra", {})
-    if x.get("summary"): parts.append(f"News summary: {x['summary']}")
+    if x.get("summary") and ev["source"] != "sec": parts.append(f"{'The question' if ev['source'] == 'reading' else 'News summary'}: {x['summary']}")
     if ev["source"] == "sec" and ev.get("url") and "@" in sec_ua:
         try: parts.append("## The filing (main document)\n" + filing_text(ev["url"], sec_ua))
         except Exception as e: parts.append(f"## The filing\n(could not fetch: {e})")

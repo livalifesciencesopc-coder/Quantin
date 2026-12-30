@@ -242,6 +242,14 @@ def cmd_inbox(args):
     print(f"{r['new']} new filings by {r['companies']} companies ({len(r['serious'])} serious). See desk/inbox.md." + (f" Could not read: {', '.join(r['failed'][:10])}" if r["failed"] else ""))
 
 
+def cmd_council(args):
+    from .watch import nightly
+    if args.ticker: print(nightly.ask(Path("."), args.ticker, " ".join(args.question))); return
+    r = nightly.run(Path("."))
+    print("The council is off: there is no anthropic_key.txt in this folder." if not r["on"] else f"Reviewed {len(r['reviewed'])} filings, sorted out {r['sorted_out']}, read {len(r['read'])} candidates; {r['waiting']} filings wait for the next run. "
+          f"Cost ${r['usd']:.2f}, ${r['month_usd']:.2f} this month." + (f" Stopped by an error: {r['error']}" if r["error"] else ""))
+
+
 def cmd_lab(args):
     """Value the forward-lab rules to the latest prices and show the scoreboard."""
     from . import lab
@@ -324,6 +332,8 @@ def main(argv=None):
 
     pg = sub.add_parser("page", help="rewrite Quantin.html, the fund on one page"); pg.set_defaults(fn=cmd_page)
     ib = sub.add_parser("inbox", help="read new SEC filings by the companies Quantin follows"); ib.add_argument("--identity"); ib.set_defaults(fn=cmd_inbox)
+    cn = sub.add_parser("council", help="run the council on tonight's filings, or on one company: council NVDA 'your question'")
+    cn.add_argument("ticker", nargs="?"); cn.add_argument("question", nargs="*"); cn.set_defaults(fn=cmd_council)
     lb = sub.add_parser("lab", help="the forward lab: rules fixed in advance, run forward next to v6")
     lb.add_argument("--as-of"); lb.set_defaults(fn=cmd_lab)
 

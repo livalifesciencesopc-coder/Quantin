@@ -15,7 +15,16 @@ from pathlib import Path
 
 from .ai import COUNCIL_SYSTEM, _text, check_call, last_json
 
-RULES = COUNCIL_SYSTEM.split("Finish with ONE JSON object")[0]
+BASE_RATES = """What our own tests on US stocks found (use these as your starting odds, then adjust for the facts of the case):
+- Large companies, next 12 months against similar companies: after a late-filing notice -23 points (9 cases); after saying past
+  accounts can't be relied on -18 (9 cases); after a material write-down -7 (63 cases). After an officer or auditor change: no effect.
+- Companies of $1-20bn with sales growing 15%+ a year and a return on capital of 20%+: 4% rose five-fold within five years
+  (against 2% of all companies that size), but only 36% beat the S&P 500. After a price fall of 40% or more: 41% beat it.
+- Buying after insider purchases, activist stakes, spin-offs or strong earnings reactions worked before about 2012 and lost to the
+  S&P 500 since. Copying famous investors did no better than picking large companies at random.
+- Of 86 companies that grew into the 100 largest, only 36% beat the S&P 500 after they got there.
+"""
+RULES = COUNCIL_SYSTEM.split("Finish with ONE JSON object")[0] + BASE_RATES
 
 ANALYST = RULES + """
 You are the ANALYST seat. You own this case. Read the case file, research what is missing with web search, then write
@@ -75,19 +84,19 @@ def deliberate(client, s, budget, case: str, ev: dict, full: bool) -> dict:
     """Run the council. full=False lets the analyst end it alone when it proposes no call (saves budget on minor events)."""
     today = f"Today is {date.today().isoformat()}.\n\n"
     seats = {}
-    a_text, a = _ask(client, s.council_model, ANALYST, today + case, budget, "analyst", s.web_search_tool, 6, 6000)
+    a_text, a = _ask(client, s.council_model, ANALYST, today + case, budget, "analyst", s.web_search_tool, 6, 16000)
     seats["Analyst"] = (_memo(a_text), a)
     if a.get("decision") != "call" and not full:
-        return dict(final={"decision": "none", "summary": a.get("summary", "analyst: no call")}, seats=seats)
+        return dict(final={"decision": "none", "summary": a.get("summary", "analyst: no call"), "verdict": a.get("verdict")}, seats=seats)
     r_text, r = _ask(client, s.council_model, RED_TEAM, f"{today}{case}\n\n# Analyst memo\n{a_text}",
-                     budget, "red_team", s.web_search_tool, 3, 3000)
+                     budget, "red_team", s.web_search_tool, 3, 12000)
     seats["Red team"] = (_memo(r_text), r)
     risk_sys = RISK.replace("{max_w:.0%}", f"{s.max_add_weight:.0%}").replace("{max_w}", str(s.max_add_weight))
-    k_text, k = _ask(client, s.risk_model, risk_sys, f"{today}{case}\n\n# Analyst proposal\n{a}", budget, "risk", max_tokens=1500)
+    k_text, k = _ask(client, s.risk_model, risk_sys, f"{today}{case}\n\n# Analyst proposal\n{a}", budget, "risk", max_tokens=8000)
     seats["Risk officer"] = (_memo(k_text), k)
     c_text, c = _ask(client, s.council_model, CIO,
                      f"{today}{case}\n\n# Analyst memo\n{a_text}\n\n# Red team memo\n{r_text}\n\n# Risk memo\n{k_text}",
-                     budget, "cio", max_tokens=3000)
+                     budget, "cio", max_tokens=12000)
     seats["CIO"] = (_memo(c_text), c)
     final = dict(c) if c else {"decision": "none", "summary": "CIO gave no decision"}
     if final.get("decision") == "call":           # hard limits, whatever the CIO wrote

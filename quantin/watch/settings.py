@@ -21,8 +21,8 @@ class Settings:
     ntfy_topic: str = field(default_factory=lambda: os.environ.get("NTFY_TOPIC", ""))
     healthcheck_url: str = field(default_factory=lambda: os.environ.get("HEALTHCHECK_URL", ""))
     triage_model: str = field(default_factory=lambda: os.environ.get("TRIAGE_MODEL", "claude-haiku-5-5"))
-    council_model: str = field(default_factory=lambda: os.environ.get("COUNCIL_MODEL", "claude-opus-5-5"))
-    risk_model: str = field(default_factory=lambda: os.environ.get("RISK_MODEL", "claude-sonnet-5-5"))
+    council_model: str = field(default_factory=lambda: os.environ.get("COUNCIL_MODEL", "claude-opus-5-6"))
+    risk_model: str = field(default_factory=lambda: os.environ.get("RISK_MODEL", "claude-sonnet-5-6"))
     github_blob: str = field(default_factory=lambda: os.environ.get(
         "GITHUB_BLOB", "https://github.com/livalifesciencesopc-coder/Quantin/blob/master/"))
     web_search_tool: str = field(default_factory=lambda: os.environ.get("WEB_SEARCH_TOOL", "web_search_20250305"))

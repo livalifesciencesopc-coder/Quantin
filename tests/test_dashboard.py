@@ -39,3 +39,12 @@ def test_problems_come_from_the_last_run_only(fund):
 def test_a_broken_part_is_named_and_the_rest_survives(fund):
     (fund / "desk/calls.csv").write_text("nonsense\n1\n")
     t = dashboard.write(today=date(2026, 12, 30)).read_text(); assert "could not be built" in t and "What it holds" in t
+
+
+def test_a_council_discussion_can_be_read_on_the_page(fund):
+    from quantin.watch import council as c
+    res = {"final": {"decision": "none", "summary": "Priced in", "ruling": "Red team wins."}, "seats": {"Analyst": ("# Case\n**Big** order\n- one\n- two <b>x</b>\n[link](https://a.b/c)", {"decision": "none"}), "Red team": ("Not new", {"agree": False}), "Risk officer": ("Fine", {}), "CIO": ("I rule", {})}}
+    f = c.write_journal(fund, dict(source="sec", kind="8-K", ticker="AAA", title="AAA filed 8-K"), "case text ## Analyst", res, "council: none (Priced in)")
+    d = dashboard.deliberation(f); assert [s for s, _ in d["seats"]] == ["Analyst", "Red team", "Risk officer", "CIO"] and d["ruling"] == "Red team wins." and "decision" not in d["seats"][0][1]
+    t = dashboard.write(today=date(2026, 12, 30)).read_text()
+    assert "<b>Big</b> order" in t and "<li>one</li>" in t and "&lt;b&gt;x" in t and "href='https://a.b/c'" in t and "Priced in" in t and "case text" not in t

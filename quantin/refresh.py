@@ -162,6 +162,9 @@ def accounts(download: bool = True) -> None:
         log(f"  {swap_facts(new):,} SEC figures in quantin.duckdb"); new.unlink(missing_ok=True)
         shutil.rmtree("data/edgar/companyfacts", ignore_errors=True)   # loaded; re-downloaded next time
     panel(); ACCOUNTS_DONE.parent.mkdir(exist_ok=True); ACCOUNTS_DONE.write_text(dt.date.today().isoformat() + "\n")
+    from . import growers
+    try: new = growers.update(); log(f"  fast-grower list: {len(new)} new" + (f" ({', '.join(new[:12])})" if new else ""))
+    except Exception as e: log(f"  fast-grower list failed ({type(e).__name__}: {e})")
 
 
 def screens(dates: list[str]) -> None:
@@ -221,6 +224,12 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
             log(f"  filing inbox: {r['new']} new filings by {r['companies']} companies" + (f", serious: {', '.join(x['ticker'] + ' ' + x['what'] for x in r['serious'][:6])}" if r["serious"] else "") + (f"; could not read {len(r['failed'])}" if r["failed"] else ""))
         except Exception as e:
             log(f"  filing inbox failed ({type(e).__name__}: {e})")
+        try:
+            from .watch import nightly
+            r = nightly.run(Path("."), log=log, notify=lambda title, text, **k: notify(title, text[:140]))
+            log("  council: off (no anthropic_key.txt)" if not r["on"] else f"  council: {len(r['reviewed'])} filings reviewed, {r['sorted_out']} sorted out, {len(r['read'])} candidates read, {r['waiting']} waiting; ${r['usd']:.2f} tonight, ${r['month_usd']:.2f} this month" + (f"; stopped, failed with {r['error']}" if r["error"] else ""))
+        except Exception as e:
+            log(f"  council failed ({type(e).__name__}: {e})")
         commit_paper(report)
         if not (due or accounts_too) and (dt.date.today() - dt.date.fromisoformat(accounts_date())).days >= ACCOUNTS_EVERY:
             log("   Routine accounts update (about 1.3 GB from the SEC)")

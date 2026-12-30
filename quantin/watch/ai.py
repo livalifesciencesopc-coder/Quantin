@@ -8,8 +8,8 @@ import json
 import re
 from datetime import date, timedelta
 
-# USD per million tokens (input, output), checked Dec 2026. Unknown models are costed at the most expensive rate.
-PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0)}
+# USD per million tokens (input, output), checked 30 Dec 2026. Unknown models are costed at the most expensive rate.
+PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-6": (2.0, 10.0), "claude-opus-5-6": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0)}
 SEARCH_USD = 10 / 1000
 WARN_AT, PAUSE_AT = 0.70, 0.90
 
@@ -124,7 +124,7 @@ def describe(ev: dict) -> str:
 
 
 def triage(client, model: str, budget: Budget, ev: dict) -> tuple[bool, str]:
-    msg = client.messages.create(model=model, max_tokens=200, system=TRIAGE_SYSTEM,
+    msg = client.messages.create(model=model, max_tokens=2000, system=TRIAGE_SYSTEM,
                                  messages=[{"role": "user", "content": describe(ev)}])
     budget.record(model, "triage", msg.usage)
     j = last_json(_text(msg)) or {}

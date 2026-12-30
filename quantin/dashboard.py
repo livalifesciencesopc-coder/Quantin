@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path
@@ -137,6 +138,47 @@ def calls(end: str) -> str:
                   + table(["Call", "How sure", "What should happen", "Stock against S&amp;P", "Result"], rows, "calls", num=(1, 3)))
 
 
+def prose(md: str) -> str:
+    """The little Markdown the council writes, as safe HTML."""
+    out, ul, pre = [], [], []
+    def flush():
+        if ul: out.append("<ul>" + "".join(f"<li>{x}</li>" for x in ul) + "</ul>"); ul.clear()
+        if pre: out.append("<pre>" + "\n".join(pre) + "</pre>"); pre.clear()
+    for line in md.splitlines():
+        s = e(line.strip()); s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s); s = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"<a href='\2' target='_blank' rel='noopener'>\1</a>", s)
+        if s.startswith("|"):
+            if ul: flush()
+            pre.append(s); continue
+        if pre: flush()
+        if re.match(r"[-*] ", s): ul.append(s[2:]); continue
+        flush()
+        if s.startswith("#"): out.append(f"<h4>{s.lstrip('#').strip()}</h4>")
+        elif s: out.append(f"<p>{s}</p>")
+    flush(); return "".join(out)
+
+
+def deliberation(f: Path) -> dict:
+    """One saved council discussion, taken apart into its seats."""
+    t = f.read_text(errors="replace"); grab = lambda k: (re.search(rf"^\*\*{k}:\*\* (.*)$", t, re.M) or [None, ""])[1]
+    talk = t.split("\n<details><summary>Case file")[0]; seats = []
+    for m in re.finditer(r"^## (Analyst|Red team|Risk officer|CIO)\n(.*?)(?=^## (?:Analyst|Red team|Risk officer|CIO)\n|^---$|\Z)", talk, re.M | re.S):
+        seats.append((m[1], re.sub(r"```json.*?```", "", m[2], flags=re.S).strip()))
+    return dict(when=f.name[:10], ticker=(re.search(r"^# Council: (\S+)", t) or [None, "?"])[1], title=(re.search(r"^# Council: \S+ - (.*)$", t, re.M) or [None, ""])[1],
+                outcome=grab("Outcome"), summary=grab("Summary"), ruling=grab("CIO ruling"), seats=seats)
+
+
+def council() -> str:
+    fs = sorted(Path("desk/deliberations").glob("*.md"), reverse=True)[:10]
+    out = "<h2>The council</h2><p>An analyst makes the case, a red team attacks it, a risk officer sizes it, the CIO rules. "
+    if not fs: return out + f"{'No discussions yet.' if Path('anthropic_key.txt').exists() else 'It has not met yet: it needs an AI key.'}</p>"
+    out += "Its calls are scored like the desks' and have no power over the money yet.</p>"
+    for d in map(deliberation, fs):
+        verdict = "Call written" if "CALL" in d["outcome"] else "No call"
+        out += (f"<details class='talk'><summary><b>{e(d['ticker'])}</b> {day(d['when'])}. {verdict}. {e(d['summary'][:220])}</summary><p class='q'>{e(d['title'])}</p>" + (f"<p><b>Ruling.</b> {e(d['ruling'])}</p>" if d["ruling"] else "")
+                + "".join(f"<h3>{e(s)}</h3>{prose(m) or '<p>No memo.</p>'}" for s, m in d["seats"]) + "</details>")
+    return out
+
+
 def filings(st: dict, today: date) -> str:
     rows = [r for r in _rows("desk/inbox.csv") if r["filed"] >= (today - timedelta(days=30)).isoformat() and r["level"] != "routine"]; held = st["ports"]["core"]["weights"]
     out = "<h2>New filings</h2>"
@@ -170,7 +212,7 @@ def last_run(log: str = "logs/refresh.log") -> tuple[str, list[str]]:
 def machine(st: dict, today: date) -> str:
     from . import refresh, topup
     when, bad = last_run(); sh = str(topup.last_sharadar_day())
-    lapsed = topup.FILE.exists() and sh < st["last"]; acc = refresh.accounts_date(); inbox = _rows("desk/inbox.csv"); live = Path("desk/deliberations").exists()
+    lapsed = topup.FILE.exists() and sh < st["last"]; acc = refresh.accounts_date(); inbox = _rows("desk/inbox.csv"); live = Path("anthropic_key.txt").exists()
     ok, off, bad_ = "<span class='ok'>\u2713 Running</span>", "<span class='off'>\u25cb Off</span>", "<span class='bad'>\u25b2 Problem</span>"
     old = (today - date.fromisoformat(st["last"])).days > 5
     rows = [["You", "Decide when real money is used", "Not yet"],
@@ -178,7 +220,7 @@ def machine(st: dict, today: date) -> str:
             ["Rule race", "Runs rival rules next to it from the same day", ok if Path("lab/history.csv").exists() else "<span class='off'>\u25cb Starts at the next close</span>"],
             ["Red-flag desk", "Names stocks to avoid", "Calls by hand, no power yet"], ["Undercurrents desk", "Names stocks to own", "Calls by hand, no power yet"],
             ["Filing listener", f"Reads new SEC filings after every refresh", ok if inbox else "<span class='off'>\u25cb Starts at the next refresh</span>"],
-            ["Council", "Analyst, red team, risk officer and CIO argue over each serious event", ok if live else off + "<div class='q'>needs the server and an AI key</div>"],
+            ["Council", "Analyst, red team, risk officer and CIO argue over each serious event", ok if live else off + "<div class='q'>needs an AI key</div>"],
             ["Prices", f"{'Free ones from Yahoo since ' + day(sh) + ', because Sharadar has lapsed' if lapsed else 'Sharadar'}. Latest: {day(st['last'])}", bad_ if old else ok],
             ["Company accounts", f"From the SEC, updated every 30 days. Last: {day(acc)}", ok if (today - date.fromisoformat(acc)).days <= 45 else bad_]]
     note = f"<p>Last run: {e(day(when[:10]) + when[10:]) if when else 'none'}. " + ("No problems." if not bad else f"{len(bad)} problem{'s' if len(bad) > 1 else ''}:</p><ul>" + "".join(f"<li>{e(b[:220])}</li>" for b in bad[:6]) + "</ul><p>") + "</p>"
@@ -198,7 +240,8 @@ p{margin:0 0 12px;max-width:68ch}.say{font-size:17px}section{border-top:1px soli
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:6px 0 12px}th{text-align:left;font-weight:500;color:var(--ink2);font-size:13.5px;padding:6px 14px 6px 0;border-bottom:1px solid var(--axis);white-space:nowrap}
 td{padding:8px 14px 8px 0;border-bottom:1px solid var(--grid);vertical-align:top}th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}td p{margin:6px 0}
 .hold td:nth-child(2){white-space:nowrap;font-variant-numeric:tabular-nums}.bar{display:inline-block;width:120px;height:8px;margin-right:10px;vertical-align:middle}.bar i{display:block;height:8px;background:var(--v6);border-radius:0 4px 4px 0}
-.calls td:nth-child(1),.calls td:nth-child(5){white-space:nowrap}.hide{display:none}.more,summary{color:var(--ink);cursor:pointer;font:inherit;font-size:14px}.more{background:none;border:1px solid var(--axis);border-radius:6px;padding:6px 12px}summary{color:var(--ink2);padding:4px 0}
+.calls td:nth-child(1),.calls td:nth-child(5){white-space:nowrap}.talk{border-bottom:1px solid var(--grid);padding:8px 0}.talk summary{color:var(--ink);max-width:80ch}.talk h3{margin:18px 0 4px}h4{font-size:14px;margin:12px 0 2px}pre{overflow-x:auto;font-size:12.5px;background:var(--wash);padding:8px;border-radius:6px}
+.hide{display:none}.more,summary{color:var(--ink);cursor:pointer;font:inherit;font-size:14px}.more{background:none;border:1px solid var(--axis);border-radius:6px;padding:6px 12px}summary{color:var(--ink2);padding:4px 0}
 .more:focus-visible,summary:focus-visible,svg:focus-visible,a:focus-visible{outline:2px solid var(--v6);outline-offset:2px}a{color:inherit}
 dl{margin:8px 0;display:grid;gap:10px}dt{color:var(--ink2);font-size:13.5px}dd{margin:-10px 0 0}.legend{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--ink2);font-size:13.5px;margin:4px 0 8px}
 .legend i,.key,.tip i{display:inline-block;width:14px;height:2px;border-radius:1px;margin-right:7px;vertical-align:middle}.key{height:3px}.chart{position:relative}.chart svg{display:block;width:100%;outline-offset:4px}.chart text{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}
@@ -244,7 +287,7 @@ def write(out: Path = OUT, today: date | None = None) -> Path:
     warn = f"<p class='warn'>Prices are {age} days old. The numbers below are from {day(st['last'])}.</p>" if age > 5 else ""
     sec = lambda x: f"<section>{x}</section>" if x else ""
     body = (f"<header><b>Quantin</b><span>Prices to {day(st['last'])}. Page written {datetime.now():%H:%M} on {day(today)}.</span></header>{warn}{part(lead, st)}"
-            f"<section class='two'><div>{part(history)}</div><aside>{part(next_dates, st, today)}</aside></section>{sec(part(holdings, st))}{sec(part(lab))}{sec(part(calls, st['last']))}"
+            f"<section class='two'><div>{part(history)}</div><aside>{part(next_dates, st, today)}</aside></section>{sec(part(holdings, st))}{sec(part(lab))}{sec(part(calls, st['last']))}{sec(part(council))}"
             f"{sec(part(filings, st, today))}{sec(part(candidates))}{sec(part(machine, st, today))}")
     tmp = out.with_suffix(".part")
     tmp.write_text(f"<!DOCTYPE html>\n<html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Quantin</title><style>{CSS}</style></head><body><main>{body}</main><script>{JS}</script></body></html>\n", encoding="utf-8")
