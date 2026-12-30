@@ -150,6 +150,9 @@ NEEDED_TAGS = {
         "OtherLongTermDebt", "OtherLongTermDebtNoncurrent",
         "LoansPayable", "LongTermLoansPayable", "NotesAndLoansPayable",
         "SubordinatedDebt", "DebtInstrumentCarryingAmount", "OtherBorrowings",
+        # Earnings per share: gives a share count (net income / EPS) for companies such as Visa whose cover page
+        # lists several share classes, which the SEC's bulk file leaves out (added 30 Dec 2026)
+        "EarningsPerShareDiluted", "EarningsPerShareBasic",
         # Cash and short-term investments reported as one figure
         "CashCashEquivalentsAndShortTermInvestments",
     },

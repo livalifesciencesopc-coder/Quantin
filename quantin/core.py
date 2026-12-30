@@ -44,6 +44,7 @@ CAPITAL = ["Steel", "Aluminum", "Copper", "Gold", "Other Industrial Metals & Min
            "Farm & Heavy Construction Machinery", "Furnishings Fixtures & Appliances", "Textile Manufacturing"]
 FIRST_CHECK = "2012-03-31"
 PANEL = "data/earnings_panel.csv"
+FIX_FROM = "2027-01-01"      # data fixes found after the freeze apply from the next check on, so past results stay exactly as recorded
 
 
 def check_dates(end: str) -> list[str]:
@@ -72,7 +73,8 @@ def _connect(end: str) -> duckdb.DuckDBPyConnection:
 
 
 def _tickers(con) -> pd.DataFrame:
-    tk = con.execute("""SELECT ticker, industry, sector tsector, try_cast(siccode AS INTEGER) sic FROM 'data/sharadar/tickers.parquet'
+    tk = con.execute("""SELECT ticker, industry, sector tsector, try_cast(siccode AS INTEGER) sic,
+        try_cast(regexp_extract(secfilings, 'CIK=(\\d+)', 1) AS BIGINT) link FROM 'data/sharadar/tickers.parquet'
       WHERE "table"='SEP' QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY isdelisted, lastpricedate DESC)=1""").df()
     if len(tk) < 15_000:             # without industries the rule would silently buy excluded industries
         raise RuntimeError(f"tickers.parquet lists only {len(tk):,} stocks; industry data is missing, so the rule can't run")
@@ -103,6 +105,8 @@ def companies(con, tk: pd.DataFrame, D: str) -> pd.DataFrame:
     d["base"] = (d.ebit > 0) & ~fin & ~ind.str.contains("Biotech")
     cols = ["ticker", "cik", "co_name", "mcap", "base", "heavy", "nonfin", "sales_growth_1y", "roc", "r1", "r2", "r3", "r4",
             "ebit", "ni", "n1", "n2", "ocf", "o1", "o2", "debt", "cashbal", "industry"]
+    if D >= FIX_FROM:                # a ticker claimed by two SEC registrants belongs to the one it is linked to
+        d = d.assign(other=(d.cik != d.link)).sort_values("other", kind="stable")
     return d[d.ticker != "GOOG"][cols].drop_duplicates("ticker").drop_duplicates("cik")
 
 
