@@ -2,9 +2,11 @@ ticker,company,added,status,note,business,market_value_bn,sales_growth_3y,sales_
 RDDT,Reddit Inc,2026-12-29,call,"Call U002, 29 Dec 2026: own, 65%",Internet Content & Information,19.8,49%,69%,98%,39,38%,2025-12-31
 CRDO,Credo Technology Group Hol,2026-12-29,watch,One customer is 51% of sales,Communication Equipment,17.3,94%,206%,72%,36,31%,2026-05-02
 TOST,Toast Inc,2026-12-29,watch,FTC and eight states sued on 29 Oct 2026 over fees and cancellation,Software - Infrastructure,19.1,31%,24%,38%,61,84%,2025-12-31
+BROS,Dutch Bros Inc,2026-12-29,watch,"Sales at existing shops slowed three quarters running (8.3%, 5.8%, 4.4%). Back above 4% with more visits would change my mind",Restaurants,4.0,30%,28%,26%,25,44%,2025-12-31
 TMDX,Transmedics Group Inc,2026-12-29,pass,"Small market, material weakness in controls",Medical Devices,3.1,86%,37%,22%,29,61%,2025-12-31
 DUOL,Duolingo Inc,2026-12-29,pass,"Sales growth down to 14%, 51x operating profit",Software - Application,7.9,41%,39%,44%,51,88%,2025-12-31
 PODD,Insulet Corp,2026-12-29,pass,"US new users flat, new rivals, slower 2027",Medical Devices,9.8,28%,31%,27%,21,46%,2025-12-31
+NXT,Nextpower Inc,2026-12-29,pass,"Nearly half of last quarter's operating profit was US solar tax credits, and margins are guided down",Solar,11.2,23%,20%,56%,14,47%,2026-03-31
 TTD,Trade Desk Inc,2026-12-29,pass,"Sales flat, guided to fall 11%",Software - Application,7.1,22%,18%,50%,10,36%,2025-12-31
 FICO,Fair Isaac Corp,2026-12-29,pass,Regulator opened mortgages to a $0.99 rival; no 2027 guidance,Software - Application,14.1,19%,27%,108%,15,37%,2026-09-30
 FLOC,Flowco Holdings Inc,2026-12-29,unread,,Oil & Gas Equipment & Services,1.9,72%,42%,38%,14,76%,2025-12-31
@@ -15,7 +17,6 @@ GCT,Gigacloud Technology Inc,2026-12-29,unread,,Software - Infrastructure,2.6,38
 PAY,Paymentus Holdings Inc,2026-12-29,unread,,Software - Infrastructure,4.5,34%,37%,32%,55,78%,2025-12-31
 SYM,Symbotic Inc,2026-12-30,unread,,Specialty Industrial Machinery,19.0,34%,25%,over 500% (almost no capital),169,43%,2026-09-26
 GRND,Grindr Inc,2026-12-29,unread,,Software - Application,3.3,31%,28%,35%,28,98%,2025-12-31
-BROS,Dutch Bros Inc,2026-12-29,unread,,Restaurants,4.0,30%,28%,26%,25,44%,2025-12-31
 PACS,Pacs Group Inc,2026-12-29,unread,,Medical Care Facilities,7.4,30%,29%,28%,24,93%,2025-12-31
 AGX,Argan Inc,2026-12-29,unread,,Engineering & Construction,4.6,28%,8%,over 500% (almost no capital),30,41%,2026-01-31
 MTSI,Macom Technology Solutions,2026-12-29,unread,,Semiconductors,19.0,27%,37%,25%,61,60%,2026-10-02
@@ -27,7 +28,6 @@ WING,Wingstop Inc,2026-12-29,unread,,Restaurants,4.1,25%,11%,62%,29,53%,2025-12-
 NBIX,Neurocrine Biosciences Inc,2026-12-29,unread,,Drug Manufacturers - Specialty & Generic,16.1,24%,21%,35%,24,86%,2025-12-31
 RSI,Rush Street Interactive In,2026-12-29,unread,,Gambling,3.0,24%,23%,over 500% (almost no capital),31,37%,2025-12-31
 IESC,Ies Holdings Inc,2026-12-29,unread,,Engineering & Construction,7.1,24%,33%,63%,11,45%,2026-09-30
-NXT,Nextpower Inc,2026-12-29,unread,,Solar,11.2,23%,20%,56%,14,47%,2026-03-31
 POWL,Powell Industries Inc,2026-12-29,unread,,Electrical Equipment & Parts,5.8,22%,14%,over 500% (almost no capital),19,49%,2026-09-30
 CECO,Ceco Environmental Corp,2026-12-29,unread,,Pollution & Treatment Controls,2.0,22%,39%,21%,21,58%,2025-12-31
 LIND,Lindblad Expeditions Holdi,2026-12-29,unread,,Travel Services,2.6,22%,20%,37%,67,100%,2025-12-31

@@ -167,6 +167,30 @@ def accounts(download: bool = True) -> None:
     except Exception as e: log(f"  fast-grower list failed ({type(e).__name__}: {e})")
 
 
+LEDGER = "data/ledger80"             # what 87 well-known investors held each quarter (their 13F reports); the lab's "gurus" rule reads it
+
+
+def investors_due(today: str | None = None) -> str | None:
+    """The latest quarter whose 13F reports are all public (47 days after it ends) but not in the ledger yet."""
+    import pandas as pd
+    q = pd.Timestamp(today or dt.date.today()) - pd.Timedelta(days=47); q = q if q.is_quarter_end else q - pd.offsets.QuarterEnd(1)
+    if not Path(f"{LEDGER}_quarters.parquet").exists(): return None
+    have = duckdb.connect().execute(f"SELECT max(period) FROM '{LEDGER}_quarters.parquet'").fetchone()[0]
+    return str(q.date()) if pd.Timestamp(have) < q.normalize() else None
+
+
+def investors(quarter: str, download: bool = True) -> None:
+    """New 13F reports from the SEC -> ledger. The new ledger replaces the old only if it is as complete and has the new quarter."""
+    import os
+    if download: run([sys.executable, "scripts/fetch_13f.py"])
+    log("  $ rebuilding the investor ledger"); subprocess.run([sys.executable, "research/ledger/build_ledger.py"], check=True, env={**os.environ, "LEDGER": f"{Path(LEDGER).name}_new"}, stdout=subprocess.DEVNULL)
+    n = lambda f: duckdb.connect().execute(f"SELECT count(*), count(DISTINCT investor) FILTER (WHERE period = DATE '{quarter}') FROM '{f}_quarters.parquet'").fetchone()
+    old, new = n(LEDGER), n(f"{LEDGER}_new")
+    if new[0] < 0.98 * old[0] or new[1] < 50: raise RuntimeError(f"the new ledger looks short ({new[0]:,} rows against {old[0]:,}; {new[1]} investors for {quarter}); kept the old")
+    for k in ("quarters", "positions", "options"): Path(f"{LEDGER}_new_{k}.parquet").replace(f"{LEDGER}_{k}.parquet")
+    log(f"  investor ledger: {new[1]} investors for {quarter}, {new[0]:,} rows")
+
+
 def screens(dates: list[str]) -> None:
     """Build the company list for each due check."""
     from . import core
@@ -204,6 +228,11 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
                 if accounts_too or accounts_date() <= max(due): accounts()
                 if due: screens(due)
             except Exception as e: log(f"  FAILED, carrying on with what is on file ({type(e).__name__}: {e})"); notify("Quantin: accounts update failed", str(e)[:120])
+        quarter = investors_due()
+        if quarter:
+            log(f"   Investors' holdings for {quarter}")
+            try: investors(quarter)
+            except Exception as e: log(f"  investor holdings failed, old ledger kept ({type(e).__name__}: {e})")
         log("4/4 Paper portfolio"); report = paper.update()
         try:
             from . import lab

@@ -43,15 +43,15 @@ Outputs: data/ledger_quarters.parquet (investor x quarter x company),
 Run from ~/quantin:  python research/ledger/build_ledger.py
 """
 import csv
+import glob
 import os
 
 import duckdb
 
 NAME = os.environ.get("LEDGER", "ledger")     # LEDGER=ledger80 writes data/ledger80_*.parquet and leaves the original files alone
-LAST_DAY = "2026-11-16"
-STILL_FILING = "2026-06-30"     # an investor whose last report is before this has stopped filing
 con = duckdb.connect()
-con.execute("SET memory_limit='2GB'; SET preserve_insertion_order=false")
+con.execute(f"SET memory_limit='{os.environ.get('LEDGER_MEMORY', '3GB')}'; SET threads=2; SET preserve_insertion_order=false")
+LAST_DAY = str(con.execute("SELECT max(date) FROM 'data/sharadar/stocks.parquet'").fetchone()[0])      # the last day we have prices for
 
 # 0. CIK priority per investor (order in investors.csv: main filer first, successors after)
 prio = []
@@ -65,13 +65,18 @@ con.execute("CREATE TABLE prio (investor VARCHAR, cik BIGINT, p INT)")
 con.executemany("INSERT INTO prio VALUES (?, ?, ?)", prio)
 
 # 1. raw rows; for each investor and quarter keep only the highest-priority CIK that reported it
-con.execute("""CREATE TABLE raw0 AS
-  SELECT investor, CAST(cik AS BIGINT) AS cik, accession, form, filed, period, upper(Cusip) AS cusip,
+COLS = "{" + ", ".join(f"{c}: '{t}'" for c, t in dict(investor="VARCHAR", cik="BIGINT", accession="VARCHAR", form="VARCHAR", filed="DATE", period="DATE", Cusip="VARCHAR", Issuer="VARCHAR",
+        Ticker="VARCHAR", PutCall="VARCHAR", Type="VARCHAR", empty="BOOLEAN", SharesPrnAmount="DOUBLE", Value="DOUBLE").items()) + "}"
+for i, f in enumerate(sorted(glob.glob("data/13f/*.jsonl"))):          # one file at a time: reading all of them at once needs more memory than a small computer has
+    con.execute(("CREATE TABLE raw0 AS" if i == 0 else "INSERT INTO raw0") + f"""
+  SELECT investor, cik, accession, form, filed, period, upper(Cusip) AS cusip,
          Issuer AS issuer, Ticker AS ticker13f, upper(coalesce(PutCall, '')) AS putcall,
          coalesce(Type, 'Shares') AS typ, coalesce(empty, false) AS empty,
-         CAST(SharesPrnAmount AS DOUBLE) AS shares, CAST(Value AS DOUBLE) AS value
-  FROM read_json_auto('data/13f/*.jsonl', union_by_name=true, sample_size=-1)
+         SharesPrnAmount AS shares, Value AS value
+  FROM read_json('{f}', format='newline_delimited', columns={COLS})
   WHERE period IS NOT NULL""")
+# an investor whose last report is more than a quarter behind the newest one has stopped filing
+STILL_FILING = str(con.execute("SELECT last_day(max(period) - INTERVAL 3 MONTH)::DATE FROM raw0").fetchone()[0])
 con.execute("""CREATE TABLE raw1 AS
   SELECT r.* FROM raw0 r JOIN prio USING (investor, cik)
   QUALIFY prio.p = min(prio.p) OVER (PARTITION BY r.investor, r.period)""")

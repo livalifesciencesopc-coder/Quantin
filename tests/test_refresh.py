@@ -38,3 +38,12 @@ def test_record_commits_without_a_git_name_and_says_why_it_fails(tmp_path, monke
     (tmp_path / "paper/a").write_text("2"); (tmp_path / "other").write_text("mine"); g("add", "other")
     assert record.commit(["paper", "lab"], "again", tmp_path) == "committed" and g("log", "-1", "--format=%an %s").strip() == "Sid again" and "other" in g("status", "--short")
     (tmp_path / "paper/a").write_text("3"); (tmp_path / ".git/index.lock").write_text(""); assert record.commit(["paper"], "x", tmp_path).startswith("failed: ")
+
+
+def test_investor_filings_fall_due_47_days_after_the_quarter(tmp_path, monkeypatch):
+    import duckdb
+    from quantin import refresh
+    monkeypatch.chdir(tmp_path); (tmp_path / "data").mkdir(); mk = lambda name, rows: duckdb.connect().execute(f"COPY (SELECT * FROM (VALUES {rows}) t(investor, period)) TO 'data/{name}_quarters.parquet' (FORMAT PARQUET)")
+    assert refresh.investors_due("2027-02-20") is None                                                                    # no ledger, nothing to do
+    mk("ledger80", "('A', DATE '2026-09-30')"); assert refresh.investors_due("2027-02-15") is None and refresh.investors_due("2027-02-16") == "2026-12-31" and refresh.investors_due("2027-03-31") == "2026-12-31"
+    mk("ledger80", "('A', DATE '2026-12-31')"); assert refresh.investors_due("2027-03-31") is None and refresh.investors_due("2027-05-17") == "2027-03-31"
