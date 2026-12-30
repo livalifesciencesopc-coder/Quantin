@@ -44,7 +44,7 @@ def _cap(ar: core.Arrays) -> np.ndarray:
 
 def sales_growth(D: str) -> pd.Series:
     """Three-year sales growth a year, by company (CIK), from accounts public on D. No three-year record: missing."""
-    d = duckdb.connect().execute(f"""SELECT cik, fy_end::DATE fy, rev FROM read_csv_auto('data/earnings_panel.csv')
+    d = duckdb.connect().execute(f"""SELECT cik, fy_end::DATE fy, rev FROM read_csv_auto('{core.PANEL}')
       WHERE decided::DATE <= DATE '{D}' QUALIFY row_number() OVER (PARTITION BY cik, fy_end ORDER BY decided)=1""").df()
     d["fy"] = pd.to_datetime(d.fy); last = d.sort_values("fy").groupby("cik").tail(1)
     m = last.merge(d, on="cik", suffixes=("", "0")); gap = (m.fy - m.fy0).dt.days; m = m[gap.between(1000, 1190) & (m.rev0 > 0) & (m.rev > 0)]

@@ -6,8 +6,8 @@ Runs on the Mac (it needs the internet). Steps:
   2. Rebuild the derived price files the rule reads (data/_work/px_live.parquet, monthly_sep.parquet).
   3. S&P 500 with dividends (SPY) from yfinance.
   4. Paper portfolio update and report; the paper record is committed to git.
-With --accounts (needed before each 31 March / 30 September check): new SEC filings, the
-yearly-accounts panel and the check screen. Each step logs to logs/refresh.log.
+SEC accounts are brought up to date every 30 days, and always before a 31 March / 30 September check, whose
+company list is then built automatically (--accounts forces it now). Each step logs to logs/refresh.log.
 """
 from __future__ import annotations
 
@@ -91,22 +91,85 @@ def spy() -> None:
     log(f"  SPY to {df.index.max().date()}")
 
 
-def accounts() -> None:
-    """New SEC filings -> yearly accounts -> the screens for any due check. Before each check."""
+ACCOUNTS_DONE = Path("data/_work/accounts_done.txt")       # date of the last successful accounts update
+ACCOUNTS_EVERY = 30                                        # days between routine accounts updates
+
+
+def accounts_date() -> str:
+    if ACCOUNTS_DONE.exists(): return ACCOUNTS_DONE.read_text().strip()
+    db = Path("quantin.duckdb"); return dt.date.fromtimestamp(db.stat().st_mtime).isoformat() if db.exists() else "2000-01-01"
+
+
+def checks_due(today: str | None = None) -> list[str]:
+    """Check dates that have passed (with a price on file for them) but have no screen yet."""
     from . import core
-    run([sys.executable, "-m", "quantin", "download", "--refresh"])
-    run([sys.executable, "-m", "quantin", "load"])
+    today = today or dt.date.today().isoformat(); last = core.latest_price_date()
+    return [d for y in range(2012, int(today[:4]) + 1) for md in ("03-31", "09-30")
+            if (d := f"{y}-{md}") < today and d <= last and not (core.SCREENS / d / "key.csv").exists()]
+
+
+def swap_facts(new: Path, db: str = "quantin.duckdb") -> int:
+    """Replace the facts table with the freshly loaded one, in one transaction, only if it is at least as complete."""
+    con = duckdb.connect(db)
+    try:
+        con.execute(f"ATTACH '{new}' AS n (READ_ONLY)")
+        count = lambda t: con.execute(f"SELECT count(*), count(DISTINCT cik) FROM {t}").fetchall()[0]
+        old, fresh = count("facts"), count("n.facts")
+        if fresh[0] < 0.98 * old[0] or fresh[1] < 0.98 * old[1]:
+            raise RuntimeError(f"the new SEC data is short ({fresh[0]:,} facts, {fresh[1]:,} companies against {old[0]:,} and {old[1]:,}); kept the old")
+        con.execute("BEGIN"); con.execute("DELETE FROM facts"); con.execute("INSERT INTO facts SELECT * FROM n.facts"); con.execute("COMMIT"); con.execute("CHECKPOINT")
+        return fresh[0]
+    finally:
+        con.close()
+
+
+def same_past(new_panel: str, end: str | None = None) -> list[str]:
+    """Differences the new accounts would make to v6's past holdings (should be none). One line per check that changes."""
+    from . import core
+    end = end or core.latest_price_date(); keep = core.PANEL
+    try:
+        a = core.run(core.build(end)); core.PANEL = new_panel; b = core.run(core.build(end))
+    finally:
+        core.PANEL = keep
+    out = []
+    for x, y in zip(a, b):
+        if set(x["weights"]) != set(y["weights"]) or any(abs(x["weights"][t] - y["weights"][t]) > 0.002 for t in x["weights"]):
+            out.append(f"{x['date']}: out {sorted(set(x['weights']) - set(y['weights']))}, in {sorted(set(y['weights']) - set(x['weights']))}")
+    return out
+
+
+def panel(db: str = "quantin.duckdb") -> None:
+    """Rebuild the yearly accounts. The new file replaces the old only if it is complete and leaves v6's past unchanged."""
+    from . import core
+    part = Path(core.PANEL).with_suffix(".new.csv")
+    run([sys.executable, "research/first_pass/earnings_panel.py", db, str(part)])
+    n = lambda f: duckdb.connect().execute(f"SELECT count(*), max(decided) FROM read_csv_auto('{f}')").fetchone()
+    old, new = n(core.PANEL), n(part); log(f"  yearly accounts: {new[0]:,} company-years to {str(new[1])[:10]} (before: {old[0]:,} to {str(old[1])[:10]})")
+    if new[0] < 0.98 * old[0]: raise RuntimeError("the new accounts file is short; kept the old one")
+    changed = same_past(str(part))
+    if changed: raise RuntimeError("the new accounts would change v6's past holdings; kept the old file. " + "; ".join(changed[:6]))
+    prev = Path(core.PANEL).with_suffix(".prev.csv"); Path(core.PANEL).replace(prev); part.replace(core.PANEL)
+    log("  v6's past holdings are unchanged with the new accounts; new file in place")
+
+
+def accounts(download: bool = True) -> None:
+    """New SEC filings -> quantin.duckdb -> yearly accounts. Loads into a second database first, so a failure leaves the old data whole."""
     import shutil
-    shutil.rmtree("data/edgar/companyfacts", ignore_errors=True)   # loaded into quantin.duckdb; re-downloaded next time
-    log("  deleted the downloaded SEC company facts (now in quantin.duckdb)")
-    for s in ("research/first_pass/earnings_panel.py", "research/first_pass/doors.py", "research/sandbox/build_fin.py"):
-        run([sys.executable, s])
-    today = dt.date.today().isoformat()
-    for y in range(2012, int(today[:4]) + 1):
-        for md in ("03-31", "09-30"):
-            d = f"{y}-{md}"
-            if d <= today and not (core.SCREENS / d / "key.csv").exists():
-                run([sys.executable, "research/sandbox/build_screen.py", d, "--v3", f"--out={core.SCREENS}"])
+    if download:
+        new = Path("data/_work/quantin_new.duckdb"); new.unlink(missing_ok=True)
+        run([sys.executable, "-m", "quantin", "download", "--refresh"])
+        run([sys.executable, "-m", "quantin", "--db", str(new), "load"])
+        log(f"  {swap_facts(new):,} SEC figures in quantin.duckdb"); new.unlink(missing_ok=True)
+        shutil.rmtree("data/edgar/companyfacts", ignore_errors=True)   # loaded; re-downloaded next time
+    panel(); ACCOUNTS_DONE.parent.mkdir(exist_ok=True); ACCOUNTS_DONE.write_text(dt.date.today().isoformat() + "\n")
+
+
+def screens(dates: list[str]) -> None:
+    """Build the company list for each due check."""
+    from . import core
+    run([sys.executable, "research/first_pass/doors.py", "--rebuild"]); run([sys.executable, "research/sandbox/build_fin.py"])
+    for d in dates:
+        run([sys.executable, "research/sandbox/build_screen.py", d, "--v3", f"--out={core.SCREENS}"])
 
 
 def commit_paper(report: Path) -> None:
@@ -134,8 +197,13 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
         log("3/4 S&P 500"); 
         try: spy()
         except Exception as e: log(f"  SPY failed, using the old file: {e}")
-        if accounts_too:
-            log("   SEC accounts and check screens"); accounts()
+        due = checks_due()
+        if due or accounts_too:
+            log("   SEC accounts" + (f" (check due: {', '.join(due)})" if due else ""))
+            try:
+                if accounts_too or accounts_date() <= max(due): accounts()
+                if due: screens(due)
+            except Exception as e: log(f"  FAILED, carrying on with what is on file ({type(e).__name__}: {e})"); notify("Quantin: accounts update failed", str(e)[:120])
         log("4/4 Paper portfolio"); report = paper.update()
         try:
             from . import lab
@@ -148,6 +216,10 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
         except Exception as e:
             log(f"  rule numbers export failed: {e}")
         commit_paper(report)
+        if not (due or accounts_too) and (dt.date.today() - dt.date.fromisoformat(accounts_date())).days >= ACCOUNTS_EVERY:
+            log("   Routine accounts update (about 1.3 GB from the SEC)")
+            try: accounts()
+            except Exception as e: log(f"  accounts update failed, old data kept ({type(e).__name__}: {e})")
         from . import cleanup
         log("   Cleanup"); cleanup.run(log=log)
         first = report.read_text().splitlines()

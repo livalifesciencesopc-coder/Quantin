@@ -43,6 +43,7 @@ CAPITAL = ["Steel", "Aluminum", "Copper", "Gold", "Other Industrial Metals & Min
            "Airlines", "Marine Shipping", "Paper & Paper Products", "Agricultural Inputs", "Farm Products",
            "Farm & Heavy Construction Machinery", "Furnishings Fixtures & Appliances", "Textile Manufacturing"]
 FIRST_CHECK = "2012-03-31"
+PANEL = "data/earnings_panel.csv"
 
 
 def check_dates(end: str) -> list[str]:
@@ -58,13 +59,13 @@ def check_dates(end: str) -> list[str]:
 
 def _connect(end: str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
-    con.execute("""CREATE TABLE pan AS SELECT cik, fy_end::DATE fy_end, decided::DATE decided, ebit, ni, ocf, debt, cash cashbal,
+    con.execute(f"""CREATE TABLE pan AS SELECT cik, fy_end::DATE fy_end, decided::DATE decided, ebit, ni, ocf, debt, cash cashbal,
       CASE WHEN equity IS NULL OR ebit IS NULL THEN NULL
            WHEN coalesce(equity,0)+coalesce(debt,0)-coalesce(cash,0) > 0 THEN ebit / (coalesce(equity,0)+coalesce(debt,0)-coalesce(cash,0))
            WHEN ebit > 0 THEN 9.99 ELSE -9.99 END rocx,
       CASE WHEN equity IS NOT NULL AND coalesce(equity,0)+coalesce(debt,0)-coalesce(cash,0) > 0
            THEN coalesce(equity,0)+coalesce(debt,0)-coalesce(cash,0) END ic
-      FROM read_csv_auto('data/earnings_panel.csv') QUALIFY row_number() OVER (PARTITION BY cik, fy_end ORDER BY decided)=1""")
+      FROM read_csv_auto('{PANEL}') QUALIFY row_number() OVER (PARTITION BY cik, fy_end ORDER BY decided)=1""")
     con.execute(f"""CREATE TABLE px AS SELECT ticker, date, closeadj c FROM '{PRICES}'
       WHERE date >= DATE '2012-03-01' AND date <= DATE '{end}' AND closeadj > 0""")
     return con

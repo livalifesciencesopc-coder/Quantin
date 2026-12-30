@@ -3,7 +3,9 @@
 Writes data/doors_fin.parquet (point-in-time accounts with ticker, same columns build_screen.py reads; no outcomes)
 and data/_work/px_v3.parquet (px_v2 plus the financial tickers' prices). Run from ~/quantin: python research/sandbox/build_fin.py
 """
-import duckdb, os, tempfile
+import duckdb, os, sys, tempfile
+sys.path.insert(0, ".")
+from quantin import topup
 con = duckdb.connect(); con.execute("SET memory_limit='2GB'; SET preserve_insertion_order=false")
 con.execute(f"SET temp_directory='{os.path.join(tempfile.gettempdir(), 'quantin_duckdb')}'")
 S = "data/sharadar"
@@ -35,9 +37,10 @@ con.execute("""COPY (SELECT c.cik, c.fy_end, c.decided, c.ebit, c.ni, c.ocf, c.r
   WHERE c.shares IS NOT NULL AND (c.bs_shares IS NULL OR c.shares BETWEEN 0.5 * c.bs_shares AND 5 * c.bs_shares))
   TO 'data/doors_fin.parquet' (FORMAT PARQUET)""")
 print("financial company-years:", con.execute("SELECT count(*), count(DISTINCT cik), count(DISTINCT ticker) FROM 'data/doors_fin.parquet'").fetchall())
-if not os.path.exists("data/_work/px_v3.parquet"):
+if not os.path.exists("data/_work/px_v3.parquet") or os.path.getmtime("data/_work/px_v3.parquet") < os.path.getmtime("data/_work/px_v2.parquet"):
     con.execute(f"""COPY (SELECT ticker, date, closeunadj, closeadj FROM 'data/_work/px_v2.parquet'
-      UNION ALL SELECT ticker, date, closeunadj, closeadj FROM '{S}/stocks.parquet'
+      UNION ALL SELECT ticker, date, closeunadj, closeadj FROM ({topup.union_sql("ticker, date, closeunadj, closeadj")})
       WHERE ticker IN (SELECT DISTINCT ticker FROM 'data/doors_fin.parquet') AND ticker NOT IN (SELECT DISTINCT ticker FROM 'data/_work/px_v2.parquet'))
-      TO 'data/_work/px_v3.parquet' (FORMAT PARQUET)""")
+      TO 'data/_work/px_v3.parquet.part' (FORMAT PARQUET)""")
+    os.replace("data/_work/px_v3.parquet.part", "data/_work/px_v3.parquet")
 print("px_v3 rows/tickers:", con.execute("SELECT count(*), count(DISTINCT ticker) FROM 'data/_work/px_v3.parquet'").fetchall())

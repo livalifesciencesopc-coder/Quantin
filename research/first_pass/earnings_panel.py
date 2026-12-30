@@ -5,12 +5,13 @@ US-dollar figures only: a company that reports in another currency (yen, yuan, C
 dollars...) would give meaningless ratios against a US-dollar share price, so its non-dollar
 values are left out (added 21 Nov 2026).
 Output: data/earnings_panel.csv (prices are joined later, on the Mac).
-Run: python research/first_pass/earnings_panel.py <path to quantin.duckdb> <out csv>
+Run: python research/first_pass/earnings_panel.py [path to quantin.duckdb] [out csv]
 """
 import sys
 import duckdb
 
-db, out = sys.argv[1], sys.argv[2]
+db = sys.argv[1] if len(sys.argv) > 1 else "quantin.duckdb"
+out = sys.argv[2] if len(sys.argv) > 2 else "data/earnings_panel.csv"
 c = duckdb.connect()
 c.execute(f"ATTACH '{db}' AS q (READ_ONLY)")
 # v4 (25 Nov 2026): a company that changed its SEC number keeps one history. Google Inc. (1288776) became Alphabet (1652044).
@@ -65,10 +66,14 @@ c.execute(f"""CREATE TABLE fl AS
   FROM facts WHERE taxonomy='us-gaap' AND unit='USD' AND period_start IS NOT NULL
    AND datediff('day', period_start, period_end) BETWEEN 350 AND 380 AND tag IN ({q(FLOW)})
   GROUP BY 1,2,3""")
-# Revenue: the largest of the "total revenue" tags, or goods + services when a company splits
-# it that way. The largest, not the first, because some companies put a small side item under
-# `Revenues` and the real total under `SalesRevenueNet` (Timken showed $124m of revenue against
-# $729m of operating income).
+# Revenue (v5, 30 Dec 2026): the largest of the "total revenue" tags, or goods + services when a company splits it that
+# way. The largest, not the first, because some companies put a small side item under `Revenues` and the real total under
+# another tag (Timken: $124m against $729m of operating income). Three corrections since v4:
+#   - only figures already public when the year's results came out (a later restatement under a new tag used to slip in:
+#     Microsoft FY2016 showed $91.2bn, first published in Aug 2018, instead of $85.3bn);
+#   - sales including excise taxes count only when no figure excluding them exists (Philip Morris, Constellation);
+#   - `Revenues` between half and 80% of contract sales means those are before rebates: take the net figure (Mastercard
+#     2018-21: $14.95bn net, not $21.8bn).
 # Operating income: the reported figure; where a company never tags one, pre-tax income plus
 # interest expense stands in for it and `ebit_est` is true.
 c.execute(f"""CREATE TABLE fy AS SELECT cik, period_end,
@@ -76,10 +81,21 @@ c.execute(f"""CREATE TABLE fy AS SELECT cik, period_end,
   ({tagv('OperatingIncomeLoss')} IS NULL AND {first(PRETAX)} IS NOT NULL) ebit_est,
   {first(NI)} ni,
   {first(OCF)} ocf,
-  greatest({", ".join(tagv(t) for t in REV_TOTAL)},
-           {nsum(*[tagv(t) for t in REV_PARTS])}) rev,
+  NULL::DOUBLE rev,
   min(known) FILTER (WHERE tag IN ({q(("OperatingIncomeLoss",) + NI + PRETAX)})) known
-  FROM fl GROUP BY 1,2 HAVING known IS NOT NULL AND (ebit IS NOT NULL OR rev IS NOT NULL)""")
+  FROM fl GROUP BY 1,2 HAVING known IS NOT NULL""")
+early = lambda t: f"max(l.v) FILTER (WHERE l.tag='{t}')"
+others = [t for t in REV_TOTAL if t not in ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
+                                            "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet")]
+ex = f"coalesce({early('RevenueFromContractWithCustomerExcludingAssessedTax')}, {early('RevenueFromContractWithCustomerIncludingAssessedTax')})"
+c.execute(f"""CREATE TABLE rv AS SELECT cik, period_end,
+    CASE WHEN r >= 0.5 * ex AND r <= 0.8 * ex AND ex >= big AND r >= coalesce(ebit, r) THEN r ELSE big END AS rev
+  FROM (SELECT f.cik, f.period_end, any_value(f.ebit) ebit, {early('Revenues')} r, {ex} ex,
+          greatest({early('Revenues')}, {early('SalesRevenueNet')}, {ex}, {", ".join(early(t) for t in others)}, {nsum(*[early(t) for t in REV_PARTS])}) big
+        FROM fy f JOIN fl l ON l.cik = f.cik AND l.period_end = f.period_end AND l.known <= f.known + 45
+        WHERE l.tag IN ({q(REV_TOTAL + REV_PARTS)}) GROUP BY 1, 2)""")
+c.execute("""CREATE OR REPLACE TABLE fy AS SELECT f.* REPLACE (rv.rev AS rev) FROM fy f LEFT JOIN rv USING (cik, period_end)
+  WHERE f.ebit IS NOT NULL OR rv.rev IS NOT NULL""")
 c.execute(f"""CREATE TABLE bs AS SELECT cik, period_end,
   {",".join(f"max(v) FILTER (WHERE tag='{t}') AS {t}" for t in BS)}
   FROM (SELECT cik, period_end, tag, CAST(arg_min(value, knowable) AS DOUBLE) v
@@ -141,7 +157,7 @@ c.execute("""CREATE TABLE panel AS
     (SELECT min(h.ebit) FROM fy h WHERE h.cik=f.cik AND h.period_end BETWEEN f.period_end - INTERVAL 1700 DAY AND f.period_end) AS ebit_min5,
     f.ebit_est, coalesce(b.debt_reported, FALSE) AS debt_reported
   FROM fy f LEFT JOIN bsd b ON b.cik=f.cik AND b.period_end=f.period_end
-  WHERE f.period_end BETWEEN DATE '2007-06-30' AND DATE '2026-09-30'""")
+  WHERE f.period_end >= DATE '2007-06-30' AND f.period_end <= current_date""")
 c.execute("""CREATE TABLE sh AS SELECT cik, period_end, knowable, tag, CAST(value AS DOUBLE) v FROM facts
   WHERE unit='shares' AND value > 0 AND ((taxonomy='dei' AND tag='EntityCommonStockSharesOutstanding')
      OR (taxonomy='us-gaap' AND tag IN ('CommonStockSharesOutstanding',

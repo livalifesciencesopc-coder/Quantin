@@ -21,12 +21,16 @@ import sys
 
 import duckdb
 
-LAST_DAY = "2026-11-16"          # last date in the Sharadar price file
+sys.path.insert(0, ".")
+from quantin import topup
+
 OUT = "data/doors.parquet"
 PX = "data/_work/px_v2.parquet"
 con = duckdb.connect()
 con.execute("SET memory_limit='2GB'; SET preserve_insertion_order=false")
 S = "data/sharadar"
+ALL = topup.union_sql("ticker, date, closeunadj, closeadj")      # Sharadar, plus free prices for days it doesn't cover
+LAST_DAY = str(con.execute(f"SELECT max(date) FROM ({ALL})").fetchone()[0])[:10]
 NORM = """regexp_replace(regexp_replace(upper(regexp_replace({x}, '/[A-Z0-9]+$', '')), '[^A-Z0-9 ]', '', 'g'),
           '( (INC|CORP|CORPORATION|CO|LTD|LIMITED|PLC|HOLDINGS|GROUP|SA|NV|LLC|LP))+$', '')"""
 EXIT_ACTIONS = """((a.action LIKE 'acquisition%' AND a.action <> 'acquisitionof') OR a.action IN
@@ -57,12 +61,11 @@ def build():
         WHERE c.cik NOT IN (SELECT DISTINCT cik FROM tk WHERE cik IS NOT NULL))
       SELECT * FROM (SELECT * FROM by_cik UNION ALL SELECT * FROM by_name)
       QUALIFY row_number() OVER (PARTITION BY cik, fy_end ORDER BY matched_by, secondary, firstpricedate, ticker) = 1""")
-    # the price subset is cached (the full file is 45M rows); first run stops after caching
+    # the price subset is rebuilt every time, so it always runs to the latest day
     os.makedirs("data/_work", exist_ok=True)
-    if not os.path.exists(PX):
-        con.execute(f"""COPY (SELECT ticker, date, closeunadj, closeadj FROM '{S}/stocks.parquet'
-          WHERE ticker IN (SELECT DISTINCT ticker FROM sec)) TO '{PX}' (FORMAT PARQUET)""")
-        return "stage 1 done (prices cached); run again"
+    con.execute(f"""COPY (SELECT ticker, date, closeunadj, closeadj FROM ({ALL})
+      WHERE ticker IN (SELECT DISTINCT ticker FROM sec)) TO '{PX}.part' (FORMAT PARQUET)""")
+    os.replace(PX + ".part", PX)
     con.execute(f"CREATE TABLE px AS SELECT * FROM '{PX}'")
     con.execute(f"""CREATE TABLE act AS SELECT ticker, date, action FROM '{S}/actions.parquet' a WHERE {EXIT_ACTIONS}""")
     con.execute("""CREATE TABLE mhi AS SELECT ticker, date_trunc('month', date) AS m, max(closeadj) AS hi
