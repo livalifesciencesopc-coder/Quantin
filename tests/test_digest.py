@@ -1,0 +1,35 @@
+"""The filing inbox: classification, no duplicates, catch-up after a gap."""
+import csv
+import json
+from datetime import date
+
+from quantin.watch import digest
+
+
+def doc(*rows):
+    k = ("form", "filingDate", "items", "accessionNumber", "primaryDocument")
+    return {"cik": "320193", "name": "Test Co", "filings": {"recent": {n: [r[i] for r in rows] for i, n in enumerate(k)}}}
+
+
+A = ("8-K", "2026-12-28", "4.02,9.01", "0000-26-000001", "a.htm"); B = ("4", "2026-12-28", "", "0000-26-000002", "b.xml")
+C = ("8-K", "2026-12-20", "5.02", "0000-26-000003", "c.htm"); E = ("8-K", "2026-11-01", "2.02", "0000-26-000004", "d.htm"); F = ("8-K", "2026-12-29", "7.01,9.01", "0000-26-000005", "e.htm")
+
+
+def test_levels():
+    assert digest.classify("8-K", ["4.02", "9.01"]) == ("serious", "past accounts can't be relied on")
+    assert digest.classify("8-K", ["2.02", "2.06"])[0] == "serious" and digest.classify("8-K", ["2.02", "2.06"])[1].startswith("wrote down assets")
+    assert digest.classify("8-K", ["5.02"])[0] == "look" and digest.classify("NT 10-K", [])[0] == "serious"
+    assert digest.classify("8-K", ["7.01", "9.01"]) is None and digest.classify("4", []) is None
+
+
+def test_inbox_grows_without_duplicates_and_catches_up(tmp_path):
+    (tmp_path / "desk").mkdir(); (tmp_path / "paper").mkdir()
+    (tmp_path / "paper/state.json").write_text(json.dumps({"ports": {"core": {"weights": {"TST": 1.0}}}}))
+    go = lambda d, *rows: digest.run(tmp_path, "x@y.z", fetch=lambda c: doc(*rows), today=d, numbers={"TST": 320193})
+    r = go(date(2026, 12, 30), F, A, B, C, E)
+    assert r["new"] == 2 and [x["accession"] for x in r["serious"]] == ["0000-26-000001"]            # E is too old, B and F don't matter
+    assert go(date(2026, 12, 30), F, A, B, C, E)["new"] == 0
+    G = ("NT 10-K", "2027-01-05", "", "0000-27-000001", "g.htm")
+    assert go(date(2027, 1, 20), G, F, A, B, C, E)["new"] == 1                                       # three weeks later, nothing missed
+    rows = list(csv.DictReader(open(tmp_path / "desk/inbox.csv"))); assert len(rows) == 3
+    page = (tmp_path / "desk/inbox.md").read_text(); assert "**TST** (held): past accounts can't be relied on" in page and "will miss the deadline" in page

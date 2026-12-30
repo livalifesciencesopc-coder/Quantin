@@ -174,7 +174,7 @@ def screens(dates: list[str]) -> None:
 
 def commit_paper(report: Path) -> None:
     try:
-        subprocess.run(["git", "add", "paper"] + [f for f in ("lab", "desk/rule_numbers.csv", "desk/scoreboard.md") if Path(f).exists()], check=True, capture_output=True)
+        subprocess.run(["git", "add", "paper"] + [f for f in ("lab", "desk/rule_numbers.csv", "desk/scoreboard.md", "desk/inbox.csv", "desk/inbox.md", "desk/candidates.csv") if Path(f).exists()], check=True, capture_output=True)
         r = subprocess.run(["git", "commit", "-q", "-m", f"Paper portfolio update {report.stem}"], capture_output=True, text=True)
         log("  paper record committed" if r.returncode == 0 else "  paper record: nothing new to commit")
     except Exception as e:
@@ -215,6 +215,12 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
             rulenumbers.export(); log("  rule numbers exported for the council")
         except Exception as e:
             log(f"  rule numbers export failed: {e}")
+        try:
+            from .watch import digest
+            r = digest.run(Path("."), Path("identity.txt").read_text().strip())
+            log(f"  filing inbox: {r['new']} new filings by {r['companies']} companies" + (f", serious: {', '.join(x['ticker'] + ' ' + x['what'] for x in r['serious'][:6])}" if r["serious"] else "") + (f"; could not read {len(r['failed'])}" if r["failed"] else ""))
+        except Exception as e:
+            log(f"  filing inbox failed ({type(e).__name__}: {e})")
         commit_paper(report)
         if not (due or accounts_too) and (dt.date.today() - dt.date.fromisoformat(accounts_date())).days >= ACCOUNTS_EVERY:
             log("   Routine accounts update (about 1.3 GB from the SEC)")
