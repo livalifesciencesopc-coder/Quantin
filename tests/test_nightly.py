@@ -74,3 +74,10 @@ def test_filing_text_adds_the_press_release(monkeypatch):
     monkeypatch.setattr(casefile, "_get", get)
     t = casefile.filing_text("https://www.sec.gov/Archives/edgar/data/1/000000000126000001/a.htm", "x@y.z")
     assert asked[0].endswith("/000000000126000001/0000000001-26-000001-index.htm") and "[8-K]\nmain" in t and "[EX-99.1]\nrelease" in t
+
+
+def test_the_key_file_can_be_a_note_with_the_key_pasted_in(tmp_path):
+    from quantin.watch.settings import file_key
+    f = tmp_path / "anthropic_key.txt"; assert file_key(tmp_path) == ""
+    f.write_text("Paste your key below, then save.\n\n"); assert file_key(tmp_path) == "" and nightly.settings(tmp_path).anthropic_key == ""
+    f.write_text("Paste your key below, then save.\n\n  sk-ant-api03-Abc_123-xyzABCDEFGHIJ \n"); assert file_key(tmp_path) == "sk-ant-api03-Abc_123-xyzABCDEFGHIJ" == nightly.settings(tmp_path).anthropic_key

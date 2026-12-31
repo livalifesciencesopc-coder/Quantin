@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from .watch.settings import file_key
+
 OUT = Path("Quantin.html")
 PORTS = (("core", "Quantin's rule", "v6"), ("sp500", "S&P 500", "sp500"), ("top100", "100 largest, no rule", "top100"))
 LAB = (("v6", "Core rule v6 (the fund)", "v6"), ("sp500", "S&P 500", "sp500"), ("eight", "Eight", "eight"), ("gurus", "Investor-backed", "gurus"), ("mega8", "8 largest", "mega8"))
@@ -170,7 +172,7 @@ def deliberation(f: Path) -> dict:
 def council() -> str:
     fs = sorted(Path("desk/deliberations").glob("*.md"), reverse=True)[:10]
     out = "<h2>The council</h2><p>An analyst makes the case, a red team attacks it, a risk officer sizes it, the CIO rules. "
-    if not fs: return out + f"{'No discussions yet.' if Path('anthropic_key.txt').exists() else 'It has not met yet: it needs an AI key.'}</p>"
+    if not fs: return out + f"{'No discussions yet.' if file_key() else 'It has not met yet: it needs an AI key.'}</p>"
     out += "Its calls are scored like the desks' and have no power over the money yet.</p>"
     for d in map(deliberation, fs):
         verdict = "Call written" if "CALL" in d["outcome"] else "No call"
@@ -212,7 +214,7 @@ def last_run(log: str = "logs/refresh.log") -> tuple[str, list[str]]:
 def machine(st: dict, today: date) -> str:
     from . import refresh, topup
     when, bad = last_run(); sh = str(topup.last_sharadar_day())
-    lapsed = topup.FILE.exists() and sh < st["last"]; acc = refresh.accounts_date(); inbox = _rows("desk/inbox.csv"); live = Path("anthropic_key.txt").exists()
+    lapsed = topup.FILE.exists() and sh < st["last"]; acc = refresh.accounts_date(); inbox = _rows("desk/inbox.csv"); live = bool(file_key())
     ok, off, bad_ = "<span class='ok'>\u2713 Running</span>", "<span class='off'>\u25cb Off</span>", "<span class='bad'>\u25b2 Problem</span>"
     old = (today - date.fromisoformat(st["last"])).days > 5
     rows = [["You", "Decide when real money is used", "Not yet"],

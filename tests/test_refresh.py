@@ -47,3 +47,13 @@ def test_investor_filings_fall_due_47_days_after_the_quarter(tmp_path, monkeypat
     assert refresh.investors_due("2027-02-20") is None                                                                    # no ledger, nothing to do
     mk("ledger80", "('A', DATE '2026-09-30')"); assert refresh.investors_due("2027-02-15") is None and refresh.investors_due("2027-02-16") == "2026-12-31" and refresh.investors_due("2027-03-31") == "2026-12-31"
     mk("ledger80", "('A', DATE '2026-12-31')"); assert refresh.investors_due("2027-03-31") is None and refresh.investors_due("2027-05-17") == "2027-03-31"
+
+
+def test_research_download_runs_until_finished_and_never_breaks_the_refresh(tmp_path, monkeypatch):
+    from quantin import refresh
+    monkeypatch.chdir(tmp_path); (tmp_path / "logs").mkdir(); said, calls = [], []; monkeypatch.setattr(refresh, "log", said.append); monkeypatch.setattr(refresh, "notify", lambda *a: None)
+    def run(cmd, stdout=None, **k): calls.append(cmd); stdout.write("Stopped, out of time for tonight: 5 new reports\n")
+    monkeypatch.setattr(refresh.subprocess, "run", run); refresh.research_jobs(); assert not calls                         # nothing asked for
+    (tmp_path / "data/exam").mkdir(parents=True); (tmp_path / "data/exam/companies.csv").write_text("x"); refresh.research_jobs(); assert calls[0][1:] == ["research/exam/fetch.py", "--minutes", "240"] and "Stopped" in said[-1]
+    (tmp_path / "data/exam/fetch_done.txt").write_text("x"); refresh.research_jobs(); assert len(calls) == 1
+    (tmp_path / "data/exam/fetch_done.txt").unlink(); monkeypatch.setattr(refresh.subprocess, "run", lambda *a, **k: 1 / 0); refresh.research_jobs(); assert "failed" in said[-1]

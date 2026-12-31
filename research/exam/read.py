@@ -1,4 +1,4 @@
-"""Clean exam, step 3: an AI model copies the figures out of each report. Needs anthropic_key.txt; paid from the monthly API credit.
+"""Clean exam, step 3: an AI model copies the figures out of each report. Needs a key in anthropic_key.txt; paid from the monthly API credit.
 
     python research/exam/read.py --try 12        read 12 reports straight away and show the figures (a few cents)
     python research/exam/read.py                 send everything not read yet as one or more batches (half price, usually under an hour)
@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from quantin.net import open_url  # noqa: E402
 from quantin.watch.ai import PRICES, last_json  # noqa: E402
+from quantin.watch.settings import file_key  # noqa: E402
 
 OUT = Path("data/exam"); FIG = OUT / "figures.jsonl"; JOBS = OUT / "batches.json"
 MODEL, LIMIT_USD, PER_BATCH = "claude-haiku-5-5", 15.0, 2500
@@ -64,7 +65,7 @@ def request(r: dict) -> dict:
 
 
 def call(url: str, body: dict | None = None) -> bytes:
-    key = Path("anthropic_key.txt").read_text().strip()
+    key = file_key()
     for n in range(1, 6):
         try:
             req = urllib.request.Request(url, data=json.dumps(body).encode() if body else None, headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
@@ -139,7 +140,7 @@ def collect() -> bool:
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if not Path("anthropic_key.txt").exists(): sys.exit("There is no anthropic_key.txt in this folder.")
+    if not file_key(): sys.exit("There is no key in anthropic_key.txt.")
     if "--try" in a: attempt(int(a[a.index("--try") + 1]))
     elif "--collect" in a: collect()
     else: submit()

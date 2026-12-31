@@ -199,6 +199,18 @@ def screens(dates: list[str]) -> None:
         run([sys.executable, "research/sandbox/build_screen.py", d, "--v3", f"--out={core.SCREENS}"])
 
 
+def research_jobs(minutes: int = 240) -> None:
+    """One-off research downloads that Siddharth asked for. They run last, so they can never hold up the fund, and stop for good when finished."""
+    exam = Path("data/exam")
+    if not (exam / "companies.csv").exists() or (exam / "fetch_done.txt").exists(): return
+    log("   Old yearly reports for the 2000-2012 test (progress in logs/exam_fetch.log, at most 4 hours a night)")
+    try:
+        with open("logs/exam_fetch.log", "a") as fh: subprocess.run([sys.executable, "research/exam/fetch.py", "--minutes", str(minutes)], stdout=fh, stderr=subprocess.STDOUT, timeout=(minutes + 30) * 60)
+        last = Path("logs/exam_fetch.log").read_text(errors="replace").strip().splitlines()[-1]; log(f"  {last[:200]}"); notify("Quantin: old reports", last[:140])
+    except Exception as e:
+        log(f"  old reports failed ({type(e).__name__}: {e})")
+
+
 def commit_paper(report: Path) -> None:
     from . import record
     try: log("  paper record: " + record.commit(["paper", "lab", "desk"], f"Paper portfolio update {report.stem}"))
@@ -253,7 +265,7 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
         try:
             from .watch import nightly
             r = nightly.run(Path("."), log=log, notify=lambda title, text, **k: notify(title, text[:140]))
-            log("  council: off (no anthropic_key.txt)" if not r["on"] else f"  council: {len(r['reviewed'])} filings reviewed, {r['sorted_out']} sorted out, {len(r['read'])} candidates read, {r['waiting']} waiting; ${r['usd']:.2f} tonight, ${r['month_usd']:.2f} this month" + (f"; stopped, failed with {r['error']}" if r["error"] else ""))
+            log("  council: off (no key in anthropic_key.txt)" if not r["on"] else f"  council: {len(r['reviewed'])} filings reviewed, {r['sorted_out']} sorted out, {len(r['read'])} candidates read, {r['waiting']} waiting; ${r['usd']:.2f} tonight, ${r['month_usd']:.2f} this month" + (f"; stopped, failed with {r['error']}" if r["error"] else ""))
         except Exception as e:
             log(f"  council failed ({type(e).__name__}: {e})")
         commit_paper(report)
@@ -272,6 +284,7 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
         line = next((l for l in first if l.startswith("| Core rule")), "")
         log(f"Done in {time.time() - t0:.0f}s. Report: {report}")
         notify("Quantin updated", line.replace("|", " ").strip()[:120] or f"Report {report.name}")
+        if not skip_download: research_jobs()
         return report
     except Exception as e:
         log(f"FAILED: {e}"); notify("Quantin refresh failed", str(e)[:120]); raise

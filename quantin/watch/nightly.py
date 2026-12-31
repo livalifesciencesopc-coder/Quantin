@@ -1,6 +1,6 @@
 """The council without a server: after each refresh it takes the new filings that matter, and one unread candidate, to the council.
 
-It is on only when anthropic_key.txt exists in the quantin folder (the owner's own key; git ignores the file). It is paid from
+It is on only when anthropic_key.txt in the quantin folder holds a key (the owner's own; git ignores the file). It is paid from
 the monthly Claude API credit and stops at the limits below. Nothing here can touch the portfolio: the council writes dated calls.
 By hand: `python -m quantin council` runs tonight's list; `python -m quantin council NVDA` asks it about one company.
 """
@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import casefile, universe
-from .settings import Settings
+from .settings import Settings, file_key
 
 REVIEWS = 2             # filings that go to the full council in a night, most serious first; the rest wait for the next night
 READINGS = 1            # unread candidates read in a night
@@ -25,8 +25,7 @@ CAND_FIELDS = ["ticker", "company", "added", "status", "note", "business", "mark
 def settings(repo: Path) -> Settings:
     """Keys from the files on this computer."""
     s = Settings(); s.repo = Path(repo).resolve(); s.git_push = False
-    f = s.repo / "anthropic_key.txt"
-    if f.exists(): s.anthropic_key = f.read_text().strip()
+    s.anthropic_key = file_key(s.repo) or s.anthropic_key
     f = s.repo / "alpaca_keys.env"
     if f.exists():
         kv = dict(l.strip().split("=", 1) for l in f.read_text().splitlines() if "=" in l and not l.lstrip().startswith("#"))
@@ -109,7 +108,7 @@ def run(repo: Path, client=None, store=None, notify=None, today: date | None = N
 def ask(repo: Path, ticker: str, question: str = "", client=None, store=None) -> str:
     """The full council on one company, now, because the owner asked."""
     repo = Path(repo); w = _watcher(repo, client, store)
-    if not w.client: return "The council is off: there is no anthropic_key.txt in the quantin folder."
+    if not w.client: return "The council is off: there is no key in anthropic_key.txt."
     t = ticker.upper(); r = next((x for x in _csv(repo / "desk" / "candidates.csv") if x["ticker"] == t), None)
     ev = candidate_event(r) if r and not question else dict(source="owner", ticker=t, kind="question", url="", title=question or f"Siddharth asks: what should we know about {t} now, and does it deserve a call?", extra={})
     ev.update(id=f"ask:{t}:{datetime.now(timezone.utc):%Y%m%d%H%M%S}", level="council"); out = w.handle(ev)

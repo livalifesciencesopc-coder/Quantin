@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 OUT = Path("data/exam"); UNIT = {"millions": 1e6, "thousands": 1e3, "dollars": 1.0}
+SHARED = {310158: (pd.Timestamp("2009-11-03"), 90310158, "SGP1")}      # until it bought Merck, Schering-Plough filed under what is now Merck's number
 PAIRS = ("sales", "operating_income", "pretax_income", "interest_expense", "net_income", "operating_cash_flow", "cash", "short_term_investments", "short_term_debt", "long_term_debt", "equity", "total_assets")
 
 
@@ -38,6 +39,11 @@ def groups() -> dict[int, tuple[int, str]]:
     return m
 
 
+def owner(g: dict, cik: int, filed: pd.Timestamp) -> tuple[int, str]:
+    """Whose report is this? (company's main number, ticker)"""
+    return SHARED[cik][1:] if cik in SHARED and filed <= SHARED[cik][0] else g[cik]
+
+
 def figures() -> pd.DataFrame:
     """One row per report and year (this = 1 for the report's own year, 0 for the year before), in dollars."""
     g = groups(); rows = []; best = {}
@@ -46,12 +52,12 @@ def figures() -> pd.DataFrame:
     for r in best.values():
         f = r["figures"] or {}; k = UNIT.get(str(f.get("units", "")).lower()); end = pd.to_datetime(f.get("fiscal_year_end"), errors="coerce")
         if k is None or pd.isna(end) or r["cik"] not in g: continue
-        filed = pd.Timestamp(r["filed"])
+        filed = pd.Timestamp(r["filed"]); co, tk = owner(g, r["cik"], filed)
         if not 0 <= (filed - end).days <= 550: end_ok = False
         else: end_ok = True
         for j, this in ((0, 1), (1, 0)):
             v = {p: (number((f.get(p) or [None, None])[j]) * k if isinstance(f.get(p), list) and len(f[p]) > j else np.nan) for p in PAIRS}
-            rows.append(dict(id=r["id"], cik=g[r["cik"]][0], ticker=g[r["cik"]][1], filed=filed, fy_end=end - pd.DateOffset(years=1 - this) if not this else end, this=this, end_ok=end_ok, currency=f.get("currency"),
+            rows.append(dict(id=r["id"], cik=co, ticker=tk, filed=filed, fy_end=end - pd.DateOffset(years=1 - this) if not this else end, this=this, end_ok=end_ok, currency=f.get("currency"),
                              shares=number(f.get("shares_outstanding")) if this else np.nan, shares_date=pd.to_datetime(f.get("shares_date"), errors="coerce") if this else pd.NaT, units=k, form=r["form"], **v))
     return pd.DataFrame(rows)
 

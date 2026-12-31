@@ -2,8 +2,16 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+
+def file_key(repo: Path | str = ".") -> str:
+    """The Claude API key from anthropic_key.txt, or nothing. The file may hold other words (it starts as a note saying where to paste)."""
+    f = Path(repo) / "anthropic_key.txt"
+    m = re.search(r"sk-ant-[A-Za-z0-9_-]{20,}", f.read_text(errors="replace")) if f.exists() else None
+    return m[0] if m else ""
 
 
 def _f(name: str, default: float) -> float:

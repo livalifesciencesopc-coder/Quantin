@@ -1,15 +1,21 @@
 """Clean exam, step 2: fetch the yearly reports for 1996-2012 from the SEC and keep only the pages that matter.
 
-On the Mac:   cd ~/quantin && caffeinate -i .venv/bin/python research/exam/fetch.py
+The nightly refresh runs this after the fund's own update until it is finished (data/exam/fetch_done.txt).
+By hand, on the Mac:   cd ~/quantin && .venv/bin/python research/exam/fetch.py [--minutes 240]
 Free, no key. Safe to stop with Ctrl+C and start again: finished reports are skipped. Stays under the SEC's limit of ten
 requests a second. Keeps about 30 KB per report in data/exam/cuts/<cik>.jsonl; the rest is thrown away as it arrives.
 """
 from __future__ import annotations
 
 import csv
+import fcntl
 import gzip
 import json
+import os
+import platform
 import re
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -31,7 +37,21 @@ _index: dict[int, list[dict]] = {}
 JUNK = (b"<TYPE>GRAPHIC", b"<TYPE>ZIP", b"<TYPE>EXCEL", b"<TYPE>PDF", b"<TYPE>XML", b"<TYPE>EX-101", b"<TYPE>JSON")
 UA = Path("identity.txt").read_text().strip() if Path("identity.txt").exists() else ""
 _lock, _next, _ctx = threading.Lock(), [0.0], [None]
-stats = dict(reports=0, failed=0, bytes=0, thin=0); start = time.time()
+stats = dict(reports=0, failed=0, bytes=0, thin=0, row=0, again=0); start, awake = time.time(), time.monotonic()
+MINUTES = float(sys.argv[sys.argv.index("--minutes") + 1]) if "--minutes" in sys.argv else 1e9
+
+
+def stop() -> str:
+    """Why to stop early, or nothing. Hours the laptop sleeps don't count, but it never runs into the next night's update."""
+    if (time.monotonic() - awake) / 60 > MINUTES or (MINUTES < 1e9 and time.time() - start > 18 * 3600): return "out of time for tonight"
+    return "the SEC can't be reached" if stats["row"] >= 25 else ""
+
+
+def stay_awake() -> None:
+    """Keep a Mac from falling asleep while this runs."""
+    if platform.system() == "Darwin":
+        try: subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())])
+        except OSError: pass
 
 
 def turn() -> None:
@@ -88,31 +108,56 @@ def reports(cik: int, first: int, last: int) -> list[dict]:
     return sorted(out.values(), key=lambda r: r["filed"])
 
 
+def earlier_names(rows: list[dict]) -> list[dict]:
+    """The same companies under the SEC numbers they had before (Google before Alphabet), found by name in the SEC's lists."""
+    f = OUT / "names.csv"; main_ = {int(r["cik"]) for r in rows}; out = {}
+    for n in csv.DictReader(open(f)) if f.exists() else []:
+        a, b, want = int(n["from_year"]), int(n["to_year"]), re.compile(n["name"], re.I)
+        for cik, filed in _index.items():
+            if n["cik"] and int(n["cik"]) != cik: continue
+            hit = [r for r in filed if a <= int(r["filed"][:4]) <= b and (n["cik"] or want.search(r["company"]))]
+            if hit and (cik not in main_ or n["cik"]): out[(n["ticker"], cik)] = dict(ticker=n["ticker"], name=hit[-1]["company"], cik=cik, from_year=a, to_year=b)
+        if not any(t == n["ticker"] for t, _ in out): note(f"no earlier name found for {n['ticker']} ({n['name']})", problem=False)
+    with open(OUT / "extra.csv", "w", newline="") as fh: w = csv.DictWriter(fh, fieldnames=["ticker", "name", "cik", "from_year", "to_year"]); w.writeheader(); w.writerows(out.values())
+    return list(out.values())
+
+
 def company(row: dict) -> tuple[int, int]:
     """Fetch and cut one company's reports. Returns (new, failed)."""
     cik = int(row["cik"]); f = CUTS / f"{cik}.jsonl"; have = {json.loads(l)["accession"] for l in open(f)} if f.exists() else set(); new = bad = 0
     for r in [r for r in reports(cik, int(row["from_year"]), int(row["to_year"])) if r["accession"] not in have]:
+        if stop(): break
         try:
             raw = get(f"https://www.sec.gov/Archives/{r['file']}", big=True).decode("utf-8", "replace"); c = cut.cut(raw)
             with open(f, "a") as fh: fh.write(json.dumps({"cik": cik, "ticker": row["ticker"], "name": row["name"], **r, **c}) + "\n")
             new += 1
-            with _lock: stats["reports"] += 1; stats["thin"] += not (c["income"] and c["balance"] and c["cashflow"])
-        except Exception as e: bad += 1; note(f"{row['ticker']} {r['accession']}: {type(e).__name__}: {e}")
+            with _lock: stats["reports"] += 1; stats["row"] = 0; stats["thin"] += not (c["income"] and c["balance"] and c["cashflow"])
+        except Exception as e:
+            bad += 1; note(f"{row['ticker']} {r['accession']}: {type(e).__name__}: {e}")
+            with _lock: stats["row"] += 1; stats["again"] += 1
     return new, bad
 
 
-def note(msg: str) -> None:
+def note(msg: str, problem: bool = True) -> None:
     with _lock:
-        stats["failed"] += 1
+        stats["failed"] += problem
         with open(LOG, "a") as fh: fh.write(f"{time.strftime('%Y-%m-%d %H:%M')} {msg}\n")
+
+
+def finish_up(*_) -> None:
+    """Ctrl+C: end after the reports now on their way."""
+    global MINUTES; MINUTES = 0; print("Stopping after the reports now on their way ...", flush=True)
 
 
 def main() -> None:
     if "@" not in UA: sys.exit("identity.txt is missing: the SEC asks for a name and an email address")
     rows = list(csv.DictReader(open(OUT / "companies.csv"))); CUTS.mkdir(parents=True, exist_ok=True)
-    if len(sys.argv) > 1: rows = [r for r in rows if r["ticker"] in sys.argv[1:]]
-    print(f"{len(rows)} companies. Stop with Ctrl+C whenever you like; running it again carries on.", flush=True); _index.update(index()); began = time.time()
-    batches = [("companies", rows)]
+    one = open(OUT / "fetch.lock", "w")                              # two copies at once would break the SEC's limit and save reports twice
+    try: fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: print("Already running in another window or in the nightly update; nothing to do."); return
+    stats.update(reports=0, failed=0, thin=0, row=0, again=0); signal.signal(signal.SIGINT, finish_up)
+    stay_awake(); print(f"{len(rows)} companies. Stop with Ctrl+C whenever you like; running it again carries on.", flush=True); _index.update(index()); began = time.time()
+    batches = [("companies", rows), ("earlier names", earlier_names(rows))]
     for name, batch in batches:
         done = 0; print(f"{len(batch)} {name}, {sum(len(reports(int(r['cik']), int(r['from_year']), int(r['to_year']))) for r in batch):,} reports", flush=True)
         with ThreadPoolExecutor(WORKERS) as pool:
@@ -121,9 +166,11 @@ def main() -> None:
                 if done % 10 == 0 or done == len(batch):
                     left = (time.time() - began) / done * (len(batch) - done) / 60
                     print(f"  {done}/{len(batch)}, {stats['reports']:,} reports, {stats['bytes'] / 1e9:.1f} GB, {stats['failed']} problems, about {left:.0f} minutes left", flush=True)
-        more = OUT / "extra.csv"                                  # earlier names of the same companies, matched while the first batch runs
-        if len(batches) == 1 and more.exists(): batches.append(("earlier names", list(csv.DictReader(open(more))))); began = time.time()
-    print(f"Done: {stats['reports']:,} new reports ({stats['thin']} without all three statements), {stats['failed']} problems (see {LOG}). Tell Claude it's finished.")
+        began = time.time()
+    why = stop(); line = f"{stats['reports']:,} new reports ({stats['thin']} without all three statements), {stats['failed']} problems (see {LOG})"
+    if why: print(f"Stopped, {why}: {line}. Run it again to carry on.")
+    elif stats["again"] and stats["reports"]: print(f"Nearly finished: {line}. The next run tries the {stats['again']} missing ones once more.")
+    else: print(f"Finished: {line}. Tell Claude."); (OUT / "fetch_done.txt").write_text(f"{time.strftime('%Y-%m-%d %H:%M')} {line}\n")
 
 
 if __name__ == "__main__":

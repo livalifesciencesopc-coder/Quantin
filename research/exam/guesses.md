@@ -27,3 +27,9 @@ reported with the result before and after the fix.
 
 **How it will be read.** v6 ahead of the S&P by 2 points or more in total and not behind in either half: the rule has real support outside its own years.
 Between 0 and 2: weak support, in line with the 60-year check. Behind: v6's record is a product of 2012-2023, and I will say so.
+
+**31 Dec 2026, still before any report was downloaded.** Two corrections to the company list, no change to the guesses:
+
+- Schering-Plough was missing. It filed under what is now Merck's SEC number until November 2009, so only Merck was picked up. It was one of the largest and most profitable companies in 2000 and fell hard later, so leaving it out would have flattered the rule. It now has its own accounts (`SHARED` in panel.py).
+- Johnson Controls and Tyco share a number the same way. They are now separate: 53669 is Johnson Controls, 833444 is Tyco.
+- 58 companies that changed their SEC number get their earlier reports by name (`data/exam/names.csv`), such as Google before Alphabet and America Online before Time Warner.

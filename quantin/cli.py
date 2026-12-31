@@ -246,7 +246,7 @@ def cmd_council(args):
     from .watch import nightly
     if args.ticker: print(nightly.ask(Path("."), args.ticker, " ".join(args.question))); return
     r = nightly.run(Path("."))
-    print("The council is off: there is no anthropic_key.txt in this folder." if not r["on"] else f"Reviewed {len(r['reviewed'])} filings, sorted out {r['sorted_out']}, read {len(r['read'])} candidates; {r['waiting']} filings wait for the next run. "
+    print("The council is off: there is no key in anthropic_key.txt." if not r["on"] else f"Reviewed {len(r['reviewed'])} filings, sorted out {r['sorted_out']}, read {len(r['read'])} candidates; {r['waiting']} filings wait for the next run. "
           f"Cost ${r['usd']:.2f}, ${r['month_usd']:.2f} this month." + (f" Stopped by an error: {r['error']}" if r["error"] else ""))
 
 
