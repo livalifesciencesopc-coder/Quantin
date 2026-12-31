@@ -1,0 +1,19 @@
+filed,ticker,company,form,items,level,what,url,accession
+2026-12-17,ACN,Accenture plc,10-Q,,look,quarterly report,https://www.sec.gov/Archives/edgar/data/1467373/000146737326000057/acn-20261130.htm,0001467373-26-000057
+2026-12-17,ACN,Accenture plc,8-K,2.02 9.01,look,published results,https://www.sec.gov/Archives/edgar/data/1467373/000146737326000056/acn-20261217.htm,0001467373-26-000056
+2026-12-17,BROS,Dutch Bros Inc.,8-K,5.02 7.01 9.01,look,a director or top executive left or joined,https://www.sec.gov/Archives/edgar/data/1866581/000186658126000214/bros-20261215.htm,0001866581-26-000214
+2026-12-17,FLOC,Flowco Holdings Inc.,8-K,5.02 8.01 9.01,look,a director or top executive left or joined,https://www.sec.gov/Archives/edgar/data/2035149/000119312526499667/floc-20261211.htm,0001193125-26-499667
+2026-12-17,IESC,"IES Holdings, Inc.",8-K,5.02 9.01,look,a director or top executive left or joined,https://www.sec.gov/Archives/edgar/data/1048268/000104826826000219/iesc-20261216.htm,0001048268-26-000219
+2026-12-17,IESC,"IES Holdings, Inc.",10-K/A,,look,corrected yearly report,https://www.sec.gov/Archives/edgar/data/1048268/000104826826000215/iesc-20260930.htm,0001048268-26-000215
+2026-12-17,NKE,"NIKE, Inc.",8-K,2.02 9.01,look,published results,https://www.sec.gov/Archives/edgar/data/320187/000032018726000222/nke-20261217.htm,0000320187-26-000222
+2026-12-18,KLAC,KLA CORP,8-K,5.02,look,a director or top executive left or joined,https://www.sec.gov/Archives/edgar/data/319201/000119312526501779/d192295d8k.htm,0001193125-26-501779
+2026-12-22,WING,Wingstop Inc.,8-K,5.02,look,a director or top executive left or joined,https://www.sec.gov/Archives/edgar/data/1636222/000162828026080897/wing-20261221.htm,0001628280-26-080897
+2026-12-23,CRDO,Credo Technology Group Holding Ltd,8-K,5.02,look,a director or top executive left or joined,https://www.sec.gov/Archives/edgar/data/1807794/000162828026081123/crdo-20261217.htm,0001628280-26-081123
+2026-12-23,IESC,"IES Holdings, Inc.",SCHEDULE 13D,,look,someone disclosed a stake of over 5% and may push for change,https://www.sec.gov/Archives/edgar/data/1048268/000149315226058138/xslSCHEDULE_13D_X02/primary_doc.xml,0001493152-26-058138
+2026-12-23,LIND,"LINDBLAD EXPEDITIONS HOLDINGS, INC.",8-K,1.01 7.01 9.01,look,signed a major agreement,https://www.sec.gov/Archives/edgar/data/1512499/000110465926140325/tm2632443d1_8k.htm,0001104659-26-140325
+2026-12-29,GOOGL,Alphabet Inc.,8-K,1.05,look,cyber attack,https://www.sec.gov/Archives/edgar/data/1652044/000165204426000091/goog-20261224.htm,0001652044-26-000091
+2026-12-29,PODD,INSULET CORP,8-K,1.01 9.01,look,signed a major agreement,https://www.sec.gov/Archives/edgar/data/1145197/000114519726000231/podd-20261222.htm,0001145197-26-000231
+2026-12-29,SYM,Symbotic Inc.,8-K,4.01 8.01 9.01,look,changed auditor,https://www.sec.gov/Archives/edgar/data/1837240/000183724026000055/sym-20261222.htm,0001837240-26-000055
+2026-12-29,UTI,UNIVERSAL TECHNICAL INSTITUTE INC,SCHEDULE 13D,,look,someone disclosed a stake of over 5% and may push for change,https://www.sec.gov/Archives/edgar/data/1261654/000119312526513488/xslSCHEDULE_13D_X02/primary_doc.xml,0001193125-26-513488
+2026-12-30,NKE,"NIKE, Inc.",10-Q,,look,quarterly report,https://www.sec.gov/Archives/edgar/data/320187/000032018726000235/nke-20261130.htm,0000320187-26-000235
+2026-12-30,SANM,SANMINA CORP,8-K,5.02,look,a director or top executive left or joined,https://www.sec.gov/Archives/edgar/data/897723/000110465926141673/tm2632903d1_8k.htm,0001104659-26-141673
