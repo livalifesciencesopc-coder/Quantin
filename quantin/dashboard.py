@@ -18,8 +18,9 @@ from .watch.settings import file_key
 
 OUT = Path("Quantin.html")
 PORTS = (("core", "Quantin's rule", "v6"), ("sp500", "S&P 500", "sp500"), ("top100", "100 largest, no rule", "top100"))
-LAB = (("v6", "Core rule v6 (the fund)", "v6"), ("sp500", "S&P 500", "sp500"), ("eight", "Eight", "eight"), ("gurus", "Investor-backed", "gurus"), ("mega8", "8 largest", "mega8"))
-LAB_SAYS = {"v6": "The frozen rule the paper fund follows", "sp500": "The benchmark, dividends included",
+LAB = (("v6", "Core rule v6 (the fund)", "v6"), ("brake", "v6 with a brake", "v6-dash"), ("sp500", "S&P 500", "sp500"), ("eight", "Eight", "eight"), ("gurus", "Investor-backed", "gurus"), ("mega8", "8 largest", "mega8"))
+LAB_SAYS = {"v6": "The frozen rule the paper fund follows", "brake": "v6, with part of it in Treasury bills after a month when the market swung more than usual. Joins on 4 Jan 2027 at v6's value",
+            "sp500": "The benchmark, dividends included",
             "eight": "v6's list, sales growing 5%+ a year, the 8 largest, equal money",
             "gurus": "v6's list, only names two or more of 87 famous investors hold at 3%+", "mega8": "The 8 largest companies, no other rule, equal money"}
 SHOW = 10
@@ -52,10 +53,15 @@ def table(head: list[str], rows: list[list[str]], cls: str = "", num: tuple = ()
             + "".join("<tr>" + "".join(f"<td{n(i)}>{c}</td>" for i, c in enumerate(r)) + "</tr>" for r in rows) + "</tbody></table></div>")
 
 
+def swatch(c: str) -> str:
+    """The colour key of a line. A version of another rule keeps that rule's colour, dashed."""
+    v = f"var(--{c.removesuffix('-dash')})"; return f"background:repeating-linear-gradient(90deg,{v} 0 4px,transparent 4px 6px)" if c.endswith("-dash") else f"background:{v}"
+
+
 def chart(cid: str, label: str, dates: list[str], series: list[tuple[str, str, list]], unit: str) -> str:
     """series: (name, colour role, values). The script at the bottom of the page draws it."""
-    data = dict(label=label, dates=dates, unit=unit, series=[dict(name=n, color=f"var(--{c})", values=v) for n, c, v in series])
-    legend = "".join(f'<span><i style="background:var(--{c})"></i>{e(n)}</span>' for n, c, _ in series)
+    data = dict(label=label, dates=dates, unit=unit, series=[dict(name=n, color=f"var(--{c.removesuffix('-dash')})", dash=c.endswith("-dash"), values=v) for n, c, v in series])
+    legend = "".join(f'<span><i style="{swatch(c)}"></i>{e(n)}</span>' for n, c, _ in series)
     show = (lambda v: "" if v is None else (pct(v / 100) if unit == "pct" else f"${v:,.2f}"))
     rows = [[e(day(d))] + [show(v[i]) for _, _, v in series] for i, d in list(enumerate(dates))[::-1][:60]]
     return (f'<div class="legend">{legend}</div><div class="chart" id="{cid}"></div><script type="application/json" id="{cid}-data">{json.dumps(data).replace("</", "<" + chr(92) + "/")}</script>'
@@ -111,15 +117,15 @@ def lab() -> str:
     out = "<h2>Rules racing from the same day</h2>"
     f = Path("lab/history.csv"); from .lab import START
     if not f.exists():
-        return out + f"<p>Five rules start level at the close of {day(START)}. Nothing about them can be changed after that, so the race can't be fitted to the past.</p>" + table(["Rule", "What it does"], [[e(n), e(LAB_SAYS[k])] for k, n, _ in LAB])
+        return out + f"<p>These rules start level at the close of {day(START)}. Nothing about them can be changed after that, so the race can't be fitted to the past.</p>" + table(["Rule", "What it does"], [[e(n), e(LAB_SAYS[k])] for k, n, _ in LAB])
     h = pd.read_csv(f); last = h.ffill().iloc[-1]; n = len(h) - 1; w = json.loads(Path("lab/state.json").read_text())["ports"]
     rows = []
     for k, name, c in LAB:
         s = h[k].dropna() if k in h else pd.Series(dtype=float)
-        if s.empty: rows.append([e(name), "not running", "", "", e(LAB_SAYS[k])]); continue
+        if s.empty: rows.append([e(name), "not yet" if k == "brake" else "not running", "", "", e(LAB_SAYS[k])]); continue
         own = sorted(w.get(k, {}).get("weights", {}).items(), key=lambda kv: -kv[1])
-        rows.append([f"<i class='key' style='background:var(--{c})'></i>{e(name)}", f"${last[k]:.2f}", "" if k == "sp500" else pct((last[k] - last["sp500"]) / 100),
-                     pct((s / s.cummax() - 1).min()), e(LAB_SAYS[k]) + (f"<div class='q'>{e(', '.join(t for t, _ in own[:8]))}{' and ' + str(len(own) - 8) + ' more' if len(own) > 8 else ''}</div>" if k != "sp500" else "")])
+        rows.append([f"<i class='key' style='{swatch(c)}'></i>{e(name)}", f"${last[k]:.2f}", "" if k == "sp500" else pct((last[k] - last["sp500"]) / 100),
+                     pct((s / s.cummax() - 1).min()), e(LAB_SAYS[k]) + (f"<div class='q'>{dict(own).get('BIL', 0):.0%} in Treasury bills now, the rest like v6</div>" if k == "brake" else f"<div class='q'>{e(', '.join(t for t, _ in own[:8]))}{' and ' + str(len(own) - 8) + ' more' if len(own) > 8 else ''}</div>" if k != "sp500" else "")])
     out += f"<p>$100 in each rule from the close of {day(START)}, after {n} trading day{'s' if n != 1 else ''}. Under 250 days says nothing; three years says something.</p>"
     if n >= 2: out += chart("lab", "Growth of 100 dollars in each rule", list(h.date.astype(str).str[:10]), [(name, c, [None if pd.isna(x) else round(float(x), 3) for x in h[k]]) for k, name, c in LAB if k in h and h[k].notna().any()], "usd")
     return out + table(["Rule", "$100 is now", "Against S&amp;P", "Worst fall", "What it does and holds"], rows, num=(1, 2, 3))
@@ -172,7 +178,7 @@ def deliberation(f: Path) -> dict:
 def news_desk() -> str:
     from . import news
     f = Path("news/state.json"); out = "<h2>News desk</h2>"
-    say = (f"<p>When bad news hits one of the {news.TOP} largest companies, it decides: a passing scare, or a lasting problem? It buys scares ({news.BUY:.0%} of the fund each) and shorts problems ({news.SHORT:.1%} each), "
+    say = (f"<p>When bad news hits one of the {news.TOP} largest companies, it decides: a passing scare, or a lasting problem? It buys scares ({100 * news.BUY:g}% of the fund each) and shorts problems ({100 * news.SHORT:g}% each), "
            f"if it is at least {news.SURE:.0%} sure. Trades last six months. Paper money, kept next to the fund.</p>")
     if not f.exists(): return out + say + "<p>It starts at the next refresh.</p>"
     st = json.loads(f.read_text()); v = _rows("news/verdicts.csv"); by = {t["id"]: t for t in st["trades"]}; n = lambda x: "" if x is None else pct(x); done = [m for m in st["marks"] if m["done"]]; rows = []
@@ -287,7 +293,7 @@ document.querySelectorAll('.chart').forEach(box=>{
   for(let v=lo;v<=hi+step/1e6;v+=step){const z=Math.abs(v)<step/1e6;mk('line',{x1:m.l,x2:W-m.r,y1:Y(v),y2:Y(v),stroke:z&&d.unit==='pct'?'var(--axis)':'var(--grid)'},svg);mk('text',{x:m.l-8,y:Y(v)+4,'text-anchor':'end'},svg).textContent=tick[d.unit](z?0:v)}
   const n=Math.min(t.length,Math.max(2,Math.floor(W/130)));for(let i=0;i<n;i++){const v=t[0]+(t[t.length-1]-t[0])*(n>1?i/(n-1):0);mk('text',{x:X(v),y:H-6,'text-anchor':i===0?'start':i===n-1?'end':'middle'},svg).textContent=dm(v)}
   cross=mk('line',{y1:m.t,y2:H-m.b,stroke:'var(--axis)',visibility:'hidden'},svg);
-  d.series.forEach(s=>{let q='';s.values.forEach((v,i)=>{if(v!==null)q+=(q&&s.values[i-1]!==null?'L':'M')+X(t[i]).toFixed(1)+' '+Y(v).toFixed(1)});mk('path',{d:q,fill:'none',stroke:s.color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'},svg)});
+  d.series.forEach(s=>{let q='';s.values.forEach((v,i)=>{if(v!==null)q+=(q&&s.values[i-1]!==null?'L':'M')+X(t[i]).toFixed(1)+' '+Y(v).toFixed(1)});mk('path',{d:q,fill:'none',stroke:s.color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':s.dash?'butt':'round','stroke-dasharray':s.dash?'6 4':'none'},svg)});
   d.series.forEach(s=>{const i=s.values.length-1;if(s.values[i]!==null)mk('circle',{cx:X(t[i]),cy:Y(s.values[i]),r:4,fill:s.color,stroke:'var(--page)','stroke-width':2},svg)})}
  function show(i){at=i;const x=X(t[i]);cross.setAttribute('x1',x);cross.setAttribute('x2',x);cross.setAttribute('visibility','visible');tip.replaceChildren();const h=document.createElement('div');h.textContent=dl(t[i]);tip.appendChild(h);
   d.series.map(s=>({s,v:s.values[i]})).filter(r=>r.v!==null).sort((a,b)=>b.v-a.v).forEach(({s,v})=>{const r=document.createElement('div'),k=document.createElement('i'),b=document.createElement('b'),n=document.createElement('span');k.style.background=s.color;b.textContent=fmt[d.unit](v);n.textContent=s.name;r.append(k,b,n);tip.appendChild(r)});

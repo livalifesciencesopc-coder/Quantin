@@ -21,7 +21,8 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "exam"), str(Path(__fi
 import cut  # noqa: E402
 import fetch as sec  # noqa: E402    the polite downloader of the other research job
 
-OUT = Path("data/news"); INDEX = OUT / "index_8k.csv"; SAVE = OUT / "releases.jsonl"; FORMS = {"8-K", "6-K"}
+SET = "_500" if "--500" in sys.argv else ""             # which list of falls: the 200 largest companies, or the 500 largest
+OUT = Path("data/news"); INDEX = OUT / f"index_8k{SET}.csv"; SAVE = OUT / "releases.jsonl"; FORMS = {"8-K", "6-K"}
 MAIN, RELEASE, EACH = 3500, 14000, 4                # characters kept of the form and of the press release; announcements per fall
 
 
@@ -61,7 +62,7 @@ def pages(raw: str) -> dict:
 def main() -> None:
     if "@" not in sec.UA: sys.exit("identity.txt is missing: the SEC asks for a name and an email address")
     OUT.mkdir(parents=True, exist_ok=True); sec.LOG = OUT / "fetch_log.txt"; sec.stay_awake()
-    falls = [dict(id=f"{r['ticker']}-{r['day'][:10]}", day=r["day"][:10], ticker=r["ticker"], cik=int(float(r["cik"]))) for r in csv.DictReader(open("data/news_shocks.csv")) if r["cik"]]
+    falls = [dict(id=f"{r['ticker']}-{r['day'][:10]}", day=r["day"][:10], ticker=r["ticker"], cik=int(float(r["cik"]))) for r in csv.DictReader(open(f"data/news_shocks{SET}.csv")) if r["cik"]]
     have = {(x["id"], x["accession"]) for x in map(json.loads, open(SAVE))} if SAVE.exists() else set(); print(f"{len(falls)} falls.", flush=True)
     idx = index({f["cik"] for f in falls}, range(min(int(f["day"][:4]) for f in falls), max(int(f["day"][:4]) for f in falls) + 1)); todo, none = [], 0
     for f in falls:
@@ -81,7 +82,7 @@ def main() -> None:
         for ok in pool.map(one, todo): new += ok; bad += not ok
     why = sec.stop(); line = f"{new} announcements saved, {bad} missing"
     if why or (bad and new): print(f"Not finished{', ' + why if why else ''}: {line}. The next run tries again.")
-    else: print(f"Finished: {line}."); (OUT / "done.txt").write_text(line + "\n")
+    else: print(f"Finished: {line}."); (OUT / f"done{SET}.txt").write_text(line + "\n")
 
 
 if __name__ == "__main__":

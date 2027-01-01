@@ -3,6 +3,7 @@
     python research/news/blind.py --try 6     six cases from start to finish, printed, to check by eye
     python research/news/blind.py             all cases (carries on where it stopped)
     python research/news/blind.py --score     the result; nothing is paid for
+    add --500 to use the falls of the 500 largest companies instead of the 200 largest (about four times as many cases, and four times the cost)
 For each fall: (1) a cheap model rewrites the company's announcement without names, dates or amounts; (2) the strong model tries to name the company, and
 cases it recognises are counted apart; (3) the judge rules twice on the same text, without and with the Buffett and Munger lessons.
 Guesses are in guesses.md, written first. Outcomes sit in data/news_truth.csv and are only read by --score.
@@ -22,7 +23,7 @@ from quantin.watch import ai, trial  # noqa: E402
 from quantin.watch.claude_api import Client  # noqa: E402
 from quantin.watch.settings import file_key  # noqa: E402
 
-OUT = Path("data/news"); SAVE = OUT / "blind.jsonl"; LIMIT_USD, CHEAP, STRONG = 12.0, "claude-haiku-5-5", "claude-opus-5-6"
+OUT = Path("data/news"); SAVE = OUT / "blind.jsonl"; ALL = "--500" in sys.argv; LIMIT_USD, CHEAP, STRONG = (45.0 if ALL else 12.0), "claude-haiku-5-5", "claude-opus-5-6"
 SHEET = """You rewrite a company's announcement so that nobody can tell which company it is or when it happened. Keep everything an investor needs to judge the news.
 - No names at all: company, people, products, brands, places, customers, rivals, lawsuits. Say what they are instead ("its main product", "a large rival", "the drug regulator").
 - No dates, years, months or seasons. Say "the quarter", "a year earlier", "next year". Leave out world events that would date it; say "a general downturn" if it matters.
@@ -45,8 +46,9 @@ DATED = re.compile(r"\b(?:19|20)\d\d\b|\b(?:January|February|March|April|June|Ju
 def cases() -> list[dict]:
     """One case per fall: its announcements together, press releases with results first."""
     by: dict[str, dict] = {}
-    fall = {f"{r['ticker']}-{r['day'][:10]}": r for r in csv.DictReader(open("data/news_shocks.csv"))}
+    fall = {f"{r['ticker']}-{r['day'][:10]}": r for r in csv.DictReader(open("data/news_shocks_500.csv" if ALL else "data/news_shocks.csv"))}
     for x in map(json.loads, open(OUT / "releases.jsonl")):
+        if x["id"] not in fall: continue
         c = by.setdefault(x["id"], dict(id=x["id"], ticker=x["ticker"], day=x["day"], fall=float(fall[x["id"]]["drop"]), parts=[]))
         c["parts"].append((0 if any("Results of Operations" in i for i in x["items"]) else 1, "About: " + "; ".join(x["items"]) + "\n" + (x["release"] or x["main"])))
     for c in by.values(): c["text"] = "\n\n---\n\n".join(t for _, t in sorted(c.pop("parts"), key=lambda p: p[0]))[:16000]
@@ -97,7 +99,7 @@ def score() -> None:
     import numpy as np
     import pandas as pd
     from shocks import stat
-    t = pd.read_csv("data/news_truth.csv"); t["id"] = t.ticker + "-" + t.day.astype(str).str[:10]; t = t.set_index("id"); R = [json.loads(l) for l in open(SAVE)]; use = [r for r in R if r["usable"] and r["id"] in t.index and t.what.notna()[r["id"]]]
+    t = pd.read_csv("data/news_shocks_500.csv" if ALL else "data/news_truth.csv"); t["id"] = t.ticker + "-" + t.day.astype(str).str[:10]; t = t.set_index("id"); R = [json.loads(l) for l in open(SAVE)]; use = [r for r in R if r["usable"] and r["id"] in t.index and t.what.notna()[r["id"]]]
     seen = [r for r in use if known(r)]; print(f"{len(R)} cases, {len(use)} usable with a known outcome, {len(seen)} recognised by the strong model ({len(seen) / max(len(use), 1):.0%}); the tables leave those out")
     use = [r for r in use if not known(r)]; base = t.loc[[r["id"] for r in use]]; print("what they really were:", base.what.value_counts(normalize=True).round(2).to_dict())
     for arm in ARMS:

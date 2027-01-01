@@ -4,21 +4,22 @@ Siddharth asked for it on 1 Jan 2027. It runs next to the fund, which keeps foll
 without and with the desk's trades.
 
 What sets it off
-  - one of the 200 largest US non-financial companies, or anything the fund holds, closes 10+ points behind the S&P 500 in one day;
+  - one of the 500 largest US non-financial companies, or anything the fund holds, closes 10+ points behind the S&P 500 in one day;
   - a filing that spells trouble (cyber attack, accounts withdrawn, late report, write-down, debt called in, bankruptcy).
 Who judges: a prosecutor, a defender and a judge (quantin/watch/trial.py). They need the AI key. By hand: `python -m quantin news rule`.
 What follows is fixed here, not chosen by the AI
-  scare, 65%+ sure, and the stock fell 10+ points in a day    buy, 3% of the fund
-  lasting problem, 65%+ sure                                  short, 1.5% of the fund
+  scare, 65%+ sure, and the stock fell 10+ points in a day    buy, 1.5% of the fund
+  lasting problem, 65%+ sure                                  short, 0.75% of the fund
   anything else                                               nothing
 A trade opens at the first close after the ruling and ends after 126 trading days (six months). A short also ends if the stock
-rises 50%. At most 8 buys and 8 shorts at a time. A later ruling that disagrees ends the trade. Money for a buy comes out of the
+rises 50%. At most 25 buys and 25 shorts at a time. A later ruling that disagrees ends the trade. Money for a buy comes out of the
 fund and money from a short goes into it, so the desk gains only when its stocks beat, or trail, the fund itself.
-Why these numbers: research/news (378 sudden falls, 2012-2023).
+Why these numbers: research/news and research/papers/breadth.py (1,428 sudden falls among the 500 largest, 2012-2023). Until 1 Jan 2027, before the first trade
+opened, it covered the 200 largest at twice these sizes: many small bets need less luck than a few big ones, and ranks 201-500 paid better for scares.
 
 Files (news/, kept in git; the three lists only ever get new rows)
   shocks.csv    sudden falls          verdicts.csv  every ruling and what it led to          history.csv   the fund without and with the desk
-  state.json    trades for the page   report.md     the same, readable
+  state.json    trades for the page   report.md     the same, readable                       universe.csv  the companies it covers
 """
 from __future__ import annotations
 
@@ -30,8 +31,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-FALL, TOP, QUIET, WINDOW = .10, 200, 60, 10          # fall in a day, companies covered, days without an earlier fall, trading days to rule
-SURE, BUY, SHORT, HOLD, STOP, ROOM = .65, .03, .015, 126, .50, 8
+FALL, TOP, QUIET, WINDOW = .10, 500, 60, 10          # fall in a day, companies covered, days without an earlier fall, trading days to rule
+SURE, BUY, SHORT, HOLD, STOP, ROOM = .65, .015, .0075, 126, .50, 25
 COST, BORROW, START = .0005, .005, "2026-12-31"      # a side; a year; the last close before the first ruling
 TROUBLE = {"1.03", "1.05", "2.04", "2.06", "3.01", "4.02"}
 SHOCK_F = ["id", "day", "ticker", "company", "fall", "stock", "sp500", "rank", "held", "found"]
@@ -53,11 +54,16 @@ def _append(f: Path, fields: list[str], rows: list[dict]) -> None:
 
 # ---------------------------------------------------------------- what happened
 def universe(ar) -> dict[str, int]:
-    """The 200 largest at the last check, with their rank. Foreign shares traded as receipts are left out: their market value is counted wrongly."""
+    """The largest at the last check, with their rank. Foreign shares traded as receipts are left out: their market value is counted wrongly."""
     import duckdb
     adr = set(duckdb.connect().execute("""SELECT ticker FROM 'data/sharadar/tickers.parquet' WHERE "table"='SEP' AND category ILIKE 'ADR%'""").df().ticker)
     with np.errstate(invalid="ignore"): ok = np.flatnonzero((ar.A["capr"][-1] <= TOP) & ar.B["present"][-1])
     return {ar.TK[j]: int(ar.A["capr"][-1, j]) for j in ok if ar.TK[j] not in adr}
+
+
+def covered(root: Path = Path(".")) -> set[str]:
+    """The companies the desk covers, as written down by the last scan."""
+    return {r["ticker"] for r in _read(root / "news/universe.csv")}
 
 
 def gap(px: pd.DataFrame, spy: pd.Series) -> pd.DataFrame:
@@ -80,6 +86,7 @@ def scan(root: Path = Path("."), end: str | None = None) -> list[dict]:
     """Write down new sudden falls. Needs no AI."""
     from . import core, paper
     end = end or core.latest_price_date(); ar = core.build(end); u = universe(ar); held = core.run(ar)[-1]["weights"]
+    f = root / "news/universe.csv"; f.parent.mkdir(exist_ok=True); f.write_text("ticker,rank\n" + "".join(f"{t},{r}\n" for t, r in sorted(u.items(), key=lambda x: x[1])))
     px = core.daily_prices(set(u) | set(held), str(pd.Timestamp(end) - pd.Timedelta(days=200))[:10], end); old = {r["id"] for r in _read(root / "news/shocks.csv")}
     new = [dict(x, id=f"{x['ticker']}-{x['day']}", company=str(ar.names.get(x["ticker"], ""))[:60], rank=u.get(x["ticker"], ""), held=round(held.get(x["ticker"], 0.0), 4), found=date.today().isoformat()) for x in falls(px, paper._spy())]
     new = [x for x in new if x["id"] not in old]

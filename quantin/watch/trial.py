@@ -15,9 +15,9 @@ MEANS = """The question is about the business, not the mood:
 - "problem": a year or so from now yearly operating profit will be half of what it was, or worse. The damage lasts.
 - "neither": something in between, or the facts don't allow an answer.
 """
-ODDS = """What our own test found (378 falls of 10+ points against the S&P 500 in one day, the 200 largest US non-financial companies, 2012-2023):
-- A year later 53% were scares, 23% were problems, 24% were in between.
-- Over the next six months scares beat the S&P 500 by 5 points, in-between cases by 2, and problems trailed it by 12.
+ODDS = """What our own test found (1,428 falls of 10+ points against the S&P 500 in one day, the 500 largest US non-financial companies, 2012-2023):
+- A year later 47% were scares, 27% were problems, 26% were in between. Among the 200 largest: 53%, 23% and 24%.
+- Over the next six months scares beat the S&P 500 by 6 points, in-between cases matched it, and problems trailed it by 9.
 - All falls together were a coin flip. The size of the fall, how the stock had done before and earlier falls in the same year told nothing.
 So the price doesn't tell you which kind it is. Only the business does. Start from these odds and move for facts.
 """

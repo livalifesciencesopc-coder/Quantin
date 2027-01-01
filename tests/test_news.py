@@ -50,7 +50,7 @@ def test_trades_open_at_the_first_close_after_the_ruling():
     px = _px(A=np.r_[100.0, 90.0, np.full(158, 99.0)]); fund = pd.Series(50.0, index=DAYS)
     h, t = news.simulate([_v(1, "2027-01-01T01:00:00Z", "A", "scare", "buy")], px, fund)
     assert t[0]["opened"] == "2027-01-01" and abs(t[0]["now"] - .1) < 1e-9 and h.with_desk.iloc[1] < 100                    # the fall on the first day is not ours, the rise after it is
-    assert abs(h.with_desk.iloc[2] - (100 + 3 * .1 - 2 * news.COST * 3)) < 1e-6 and (h.fund == 100).all()
+    assert abs(h.with_desk.iloc[2] - 100 * (1 + news.BUY * .1 - 2 * news.COST * news.BUY)) < 1e-6 and (h.fund == 100).all()
 
 
 def test_the_desk_earns_the_gap_to_the_fund_not_the_market():
@@ -64,15 +64,15 @@ def test_shorts_gain_from_falls_stop_after_a_rise_of_half_and_all_trades_end_aft
     h, t = news.simulate([_v(1, m, "A", "problem", "short"), _v(2, m, "B", "problem", "short"), _v(3, m, "C", "scare", "buy")], px, fund); a, b, c = t
     assert a["status"] == "closed" and a["why"] == "six months are up" and a["closed"] == str(DAYS[1 + news.HOLD])[:10] == c["closed"] and abs(a["rel"] - .2) < 1e-9
     assert b["closed"] == str(DAYS[4])[:10] and "50%" in b["why"] and abs(b["now"] - .6) < 1e-9                             # seen at 155, covered at the next close
-    assert abs(h.with_desk.iloc[2] - 100.3) < .02 and h.with_desk.iloc[-1] == h.with_desk.iloc[135]
+    assert abs(h.with_desk.iloc[2] - 100 * (1 + .2 * news.SHORT)) < .02 and h.with_desk.iloc[-1] == h.with_desk.iloc[135]
 
 
 def test_a_ruling_that_disagrees_ends_the_trade_and_there_is_a_limit():
-    px = _px(**{k: 100.0 for k in "ABCDEFGHIJ"}); fund = pd.Series(1.0, index=DAYS[:60]); m = "2027-01-01T01:00:00Z"
+    many = [f"S{i}" for i in range(news.ROOM + 2)]; px = _px(**{k: 100.0 for k in ["A", *many]}); fund = pd.Series(1.0, index=DAYS[:60]); m = "2027-01-01T01:00:00Z"
     h, t = news.simulate([_v(1, m, "A", "scare", "buy"), _v(2, "2027-01-11T01:00:00Z", "A", "problem", "short"), _v(3, "2027-01-12T01:00:00Z", "A", "problem", "short")], px, fund)
     assert [(x["side"], x["status"]) for x in t] == [("buy", "closed"), ("short", "open")] and t[0]["closed"] == t[1]["opened"] == "2027-01-11"
-    h, t = news.simulate([_v(i, m, k, "scare", "buy") for i, k in enumerate("ABCDEFGHIJ")] + [_v(99, "2030-01-01T00:00:00Z", "A", "scare", "buy"), _v(98, m, "ZZZ", "scare", "buy")], px, fund)
-    s = {x["id"]: x["status"] for x in t}; assert sum(x == "open" for x in s.values()) == news.ROOM and s["N008"].startswith("no room") and s["N099"] == "opens at the next close" and s["N098"].startswith("no price")
+    h, t = news.simulate([_v(i, m, k, "scare", "buy") for i, k in enumerate(many)] + [_v(99, "2030-01-01T00:00:00Z", "A", "scare", "buy"), _v(98, m, "ZZZ", "scare", "buy")], px, fund)
+    s = {x["id"]: x["status"] for x in t}; assert sum(x == "open" for x in s.values()) == news.ROOM and s[f"N{news.ROOM:03d}"].startswith("no room") and s["N099"] == "opens at the next close" and s["N098"].startswith("no price")
 
 
 def test_rulings_are_scored_against_the_market_even_without_a_trade():

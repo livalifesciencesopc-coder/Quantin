@@ -48,3 +48,12 @@ def test_every_fetch_uses_the_shared_opener():
     from pathlib import Path
     bad = [str(f) for f in Path("quantin").rglob("*.py") if "urlopen(" in f.read_text() and f.name != "net.py"]
     assert not bad
+
+
+def test_only_trouble_is_kept_from_the_news_desks_other_companies(tmp_path):
+    for d in ("desk", "news"): (tmp_path / d).mkdir()
+    (tmp_path / "desk/watchlist.txt").write_text("TST\n"); (tmp_path / "news/universe.csv").write_text("ticker,rank\nTST,1\nOTH,300\nGONE,400\n")
+    r = digest.run(tmp_path, "x@y.z", fetch=lambda c: doc(A, C), today=date(2026, 12, 30), numbers={"TST": 1, "OTH": 2})
+    rows = {(x["ticker"], x["accession"][-1]) for x in csv.DictReader(open(tmp_path / "desk/inbox.csv"))}
+    assert rows == {("TST", "1"), ("TST", "3"), ("OTH", "1")} and r["companies"] == 3 and r["failed"] == []           # GONE has left the market: nothing to report every night
+    assert "the 1 companies Quantin follows closely, and bad news filed by 2 others" in (tmp_path / "desk/inbox.md").read_text()

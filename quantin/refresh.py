@@ -82,13 +82,14 @@ def derived() -> None:
 
 
 def spy() -> None:
+    """The S&P 500 with dividends (SPY) and short Treasury bills (BIL, for the rule race's idle money)."""
     import yfinance as yf
-    out = Path("data/reference/spy_full.csv"); tmp = out.with_suffix(".part")
-    df = yf.download("SPY", start="1993-01-01", auto_adjust=True, progress=False)
-    if df is None or len(df) < 5000:
-        raise RuntimeError("SPY download came back empty or short; kept the old file")
-    df.to_csv(tmp); tmp.replace(out)
-    log(f"  SPY to {df.index.max().date()}")
+    for t, start, least, must in (("SPY", "1993-01-01", 5000, True), ("BIL", "2007-06-01", 3000, False)):
+        out = Path(f"data/reference/{t.lower()}_full.csv"); tmp = out.with_suffix(".part"); df = yf.download(t, start=start, auto_adjust=True, progress=False)
+        if df is None or len(df) < least:
+            if must: raise RuntimeError(f"{t} download came back empty or short; kept the old file")
+            log(f"  {t} could not be fetched; kept the old file"); continue
+        df.to_csv(tmp); tmp.replace(out); log(f"  {t} to {df.index.max().date()}")
 
 
 ACCOUNTS_DONE = Path("data/_work/accounts_done.txt")       # date of the last successful accounts update
@@ -200,7 +201,8 @@ def screens(dates: list[str]) -> None:
 
 
 JOBS = [  # what, script, needs, finished when this exists, log, minutes a night
-    ("Company announcements around 378 past falls, for the news judge's blind test", "research/news/releases.py", "data/news_shocks.csv", "data/news/done.txt", "logs/news_fetch.log", 60),
+    ("Company announcements around past falls of the 200 largest, for the news judge's blind test", "research/news/releases.py", "data/news_shocks.csv", "data/news/done.txt", "logs/news_fetch.log", 60),
+    ("The same for the 500 largest", "research/news/releases.py --500", "data/news_shocks_500.csv", "data/news/done_500.txt", "logs/news_fetch.log", 90),
     ("Old yearly reports for the 2000-2012 test", "research/exam/fetch.py", "data/exam/companies.csv", "data/exam/fetch_done.txt", "logs/exam_fetch.log", 240),
 ]
 
@@ -208,10 +210,10 @@ JOBS = [  # what, script, needs, finished when this exists, log, minutes a night
 def research_jobs() -> None:
     """One-off research downloads that Siddharth asked for. They run last, so they can never hold up the fund, and stop for good when finished."""
     for what, script, needs, done, out, minutes in JOBS:
-        if not (Path(needs).exists() and Path(script).exists()) or Path(done).exists(): continue
+        if not (Path(needs).exists() and Path(script.split()[0]).exists()) or Path(done).exists(): continue
         log(f"   {what} (progress in {out}, at most {minutes} minutes a night)")
         try:
-            with open(out, "a") as fh: subprocess.run([sys.executable, script, "--minutes", str(minutes)], stdout=fh, stderr=subprocess.STDOUT, timeout=(minutes + 30) * 60)
+            with open(out, "a") as fh: subprocess.run([sys.executable, *script.split(), "--minutes", str(minutes)], stdout=fh, stderr=subprocess.STDOUT, timeout=(minutes + 30) * 60)
             last = Path(out).read_text(errors="replace").strip().splitlines()[-1]; log(f"  {last[:200]}"); notify("Quantin research", last[:140])
         except Exception as e:
             log(f"  {script} failed ({type(e).__name__}: {e})")

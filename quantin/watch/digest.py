@@ -1,8 +1,9 @@
 """The filing listener for when no server is running: once per refresh, read every new SEC filing by the companies we follow.
 
 It needs no AI and no key. For each company (holdings, open calls, watch list, candidates) it asks the SEC for the list of
-recent filings, keeps the ones that can matter, and ranks them. It also catches up after a gap, which the live feed can't:
-the live feed only ever shows the latest 100 filings of the whole market.
+recent filings, keeps the ones that can matter, and ranks them. From the other companies the news desk covers it keeps only
+filings that spell trouble. It also catches up after a gap, which the live feed can't: the live feed only ever shows the
+latest 100 filings of the whole market.
 
 Output: desk/inbox.csv (append-only, one row per filing) and desk/inbox.md (the last 30 days, most serious first).
 """
@@ -85,12 +86,13 @@ def run(repo: Path, ua: str, fetch=None, today: date | None = None, numbers: dic
     old = list(csv.DictReader(open(f))) if f.exists() else []; seen = {(r["accession"], r["ticker"]) for r in old}
     last = max((r["filed"] for r in old), default=None)
     since = min(last, (today - timedelta(days=3)).isoformat()) if last else (today - timedelta(days=FIRST_LOOK_DAYS)).isoformat()
-    who = universe.watched(repo) | candidates(repo); num = numbers if numbers is not None else ciks(who); fetch = fetch or (lambda c: json.loads(sec._get(URL.format(cik=c), ua)))
+    from .. import news
+    ours = universe.watched(repo) | candidates(repo); who = ours | news.covered(repo); num = numbers if numbers is not None else ciks(who); fetch = fetch or (lambda c: json.loads(sec._get(URL.format(cik=c), ua)))
     new, failed, why = [], [], ""
     for t in sorted(who):
-        if t not in num: failed.append(t); continue
+        if t not in num: failed += [t] if t in ours else []; continue              # one of the news desk's others without a number has left the market
         for attempt in range(2):
-            try: new += [r for r in parse(fetch(num[t]), t, since) if (r["accession"], t) not in seen]; break
+            try: new += [r for r in parse(fetch(num[t]), t, since) if (r["accession"], t) not in seen and (t in ours or news.trouble(r))]; break       # the rest of the news desk's 500: trouble only
             except Exception as x:
                 if attempt: failed.append(t); why = f"{type(x).__name__}: {x}"
                 else: time.sleep(1)
@@ -103,14 +105,14 @@ def run(repo: Path, ua: str, fetch=None, today: date | None = None, numbers: dic
             w = csv.DictWriter(fh, fieldnames=FIELDS)
             if fresh: w.writeheader()
             w.writerows(new)
-    page(repo, old + new, today, len(who), failed)
+    page(repo, old + new, today, len(ours), failed, len(who) - len(ours))
     return dict(new=len(new), serious=[r for r in new if r["level"] == "serious"], companies=len(who), failed=failed)
 
 
-def page(repo: Path, rows: list[dict], today: date, companies: int, failed: list[str]) -> Path:
+def page(repo: Path, rows: list[dict], today: date, companies: int, failed: list[str], others: int = 0) -> Path:
     held = set(universe.holdings(repo)); start = (today - timedelta(days=30)).isoformat()
     rows = sorted((r for r in rows if r["filed"] >= start and r["level"] != "routine"), key=lambda r: r["filed"], reverse=True)
-    L = ["# Filing inbox", "", f"SEC filings by the {companies} companies Quantin follows, last 30 days, read {today.isoformat()}. "
+    L = ["# Filing inbox", "", f"SEC filings by the {companies} companies Quantin follows closely" + (f", and bad news filed by {others} others the news desk covers" if others else "") + f", last 30 days, read {today.isoformat()}. "
          "Sorted by rules, not by an AI: nobody has read these yet.", ""]
     for lv, title in (("serious", "Serious"), ("look", "Worth a look")):
         part = [r for r in rows if r["level"] == lv]; L += [f"## {title} ({len(part)})", ""]

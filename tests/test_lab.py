@@ -49,3 +49,16 @@ def test_history_only_gets_new_rows(tmp_path, monkeypatch):
     lab.update("2026-11-16", start="2026-11-02"); b = (tmp_path / "lab/history.csv").read_text()
     assert b.startswith(a) and b.count("\n") == a.count("\n") + 1 and "2026-11-16" in b
     assert "Forward lab" in (tmp_path / "lab/report.md").read_text()
+
+
+def test_the_brake_holds_less_after_a_wild_month_and_keeps_what_was_recorded():
+    i = pd.bdate_range("2025-01-01", "2027-03-31"); step = pd.Series(0.001, index=i); step["2027-01"] = 0.004                      # January swings four times as much as usual
+    spy = (1 + step * [1 if k % 2 else -1 for k in range(len(i))]).cumprod(); share = lab.brake_share(spy); jan = pd.Period("2027-01", "M")
+    assert share[jan - 1] == pytest.approx(1, abs=.02) and share[jan] == pytest.approx(1 / 16, rel=.05)
+    days = i[i >= "2026-12-30"]; v6 = pd.Series([100 * 1.01 ** k for k in range(len(days))], index=days); b = lab.brake(v6, pd.Series(dtype=float), spy)
+    assert b.index[0] == pd.Timestamp(lab.BRAKE) and b.iloc[0] == v6[lab.BRAKE] and b["2027-01-29"] == pytest.approx(v6["2027-01-29"], rel=.005)   # starts at v6's value, all in during January
+    feb = b["2027-02"]; assert feb.iloc[-1] / feb.iloc[0] == pytest.approx((1 + .01 / 16) ** (len(feb) - 1), rel=.002)                              # one sixteenth of the rise in February
+    assert b["2027-02-01"] / b["2027-01-29"] == pytest.approx(1 + .01 / 16 - 2 * lab.COST * 15 / 16, abs=2e-5)                                     # and the move is paid for
+    again = lab.brake(v6, b[:"2027-02-10"] * 2, spy); assert again["2027-02-10"] == b["2027-02-10"] * 2 and again["2027-02-11"] == pytest.approx(b["2027-02-11"] * 2)
+    bills = pd.Series(1.0001 ** pd.RangeIndex(len(i)), index=i); flat = lab.brake(v6 * 0 + 100, pd.Series(dtype=float), spy, bills)["2027-02"]
+    assert flat.iloc[-1] / flat.iloc[0] == pytest.approx(1 + .0001 * 15 / 16 * (len(flat) - 1), rel=1e-4)                                          # the rest earns interest

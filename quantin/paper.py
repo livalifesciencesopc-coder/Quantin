@@ -32,8 +32,8 @@ PORTS = ("core", "top100", "sp500")
 LABEL = {"core": "Core rule (frozen v6)", "top100": "100 largest, no screen", "sp500": "S&P 500"}
 
 
-def _spy() -> pd.Series:
-    rows = [r for r in csv.reader(open("data/reference/spy_full.csv")) if len(r) > 1 and len(r[0]) >= 10 and r[0][4] == "-" and r[1]]
+def _spy(f: str | Path = "data/reference/spy_full.csv") -> pd.Series:
+    rows = [r for r in csv.reader(open(f)) if len(r) > 1 and len(r[0]) >= 10 and r[0][4] == "-" and r[1]]
     return pd.Series({pd.Timestamp(r[0][:10]): float(r[1]) for r in rows}).sort_index()
 
 

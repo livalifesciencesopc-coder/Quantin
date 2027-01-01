@@ -1,7 +1,7 @@
 """Free prices for the days after Sharadar's last file, so the paper fund keeps moving when the paid plan lapses.
 
 Source: Yahoo (through yfinance). Only the stocks Quantin needs are fetched: everything the paper portfolios,
-the forward lab, the desks and the watch list hold or follow, plus the 400 largest companies.
+the forward lab, the desks and the watch list hold or follow, the companies the news desk covers, plus the 400 largest.
 
 How the two sources are joined, stock by stock:
   - Yahoo is fetched from about four weeks before Sharadar's last day, so the two overlap.
@@ -58,7 +58,8 @@ def needed(largest: int = 400) -> list[str]:
     if checks:
         k = pd.read_csv(core.SCREENS / checks[-1] / "key.csv", usecols=["ticker", "mcap"]).dropna().sort_values("mcap", ascending=False)
         out |= set(k.ticker.head(largest))
-    return sorted(t for t in out if t and t != "SPY")
+    from . import news
+    return sorted(t for t in out | news.covered() if t and t not in ("SPY", "BIL"))
 
 
 def market_day_over(now: dt.datetime | None = None) -> dt.date:
