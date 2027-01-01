@@ -65,10 +65,14 @@ def test_the_brake_holds_less_after_a_wild_month_and_keeps_what_was_recorded():
 
 
 def test_v6_with_the_bot_holds_a_fifth_of_what_the_bot_holds():
-    days = pd.bdate_range("2027-01-01", "2027-01-15"); v6 = pd.Series(100.0, index=days); cal = pd.date_range("2027-01-01", "2027-01-15")
-    b = pd.DataFrame({"price": [100.0 if d < pd.Timestamp("2027-01-11") else 200.0 for d in cal], "share": [0.0 if d < pd.Timestamp("2027-01-07") else 0.5 for d in cal]}, index=cal)
-    w = lab.withbot(v6, pd.Series(dtype=float), b); fee = (lab.COST + 0.003) * 0.1
+    days = pd.bdate_range("2027-01-01", "2027-01-15"); v6 = pd.Series(100.0, index=days); night = lambda d, h=26.7: pd.Timestamp(d) + pd.Timedelta(hours=h)      # 02:43 UTC, the night after day d
+    def runs(h): return pd.DataFrame({"price": [100.0 if d < pd.Timestamp("2027-01-11") else 200.0 for d in days], "share": [0.0 if d < pd.Timestamp("2027-01-07") else 0.5 for d in days]}, index=[night(d, h) for d in days])
+    b = runs(26.7); w = lab.withbot(v6, pd.Series(dtype=float), b); fee = (lab.COST + 0.003) * 0.1
     assert w.index[0] == pd.Timestamp(lab.LATE) and w["2027-01-07"] == 100 and w["2027-01-08"] == pytest.approx(100 * (1 - fee)) and w["2027-01-11"] == pytest.approx(w["2027-01-08"] * 1.1)      # Bitcoin doubles, a tenth of the fund is in it
-    late = lab.withbot(v6, pd.Series(dtype=float), b.drop(pd.Timestamp("2027-01-11"))); assert late["2027-01-11"] == late["2027-01-08"] and late["2027-01-12"] == pytest.approx(w["2027-01-12"])      # a night without a run is caught up
+    assert lab.withbot(v6, pd.Series(dtype=float), runs(22.7)).equals(w)                                                                                      # run from Dubai: 22:43 UTC the same day
+    late = lab.withbot(v6, pd.Series(dtype=float), b.drop(night("2027-01-11"))); assert late["2027-01-11"] == late["2027-01-08"] and late["2027-01-12"] == pytest.approx(w["2027-01-12"])      # a night without a run is caught up
+    grown = pd.Series(dtype=float)
+    for k in range(2, len(days) + 1): grown = lab.withbot(v6[:k], grown, runs(22.7)[:k])                                                                       # night by night gives the same as all at once
+    assert grown.to_numpy() == pytest.approx(w.to_numpy())
     again = lab.withbot(v6, w[:"2027-01-11"] * 2, b); assert again["2027-01-12"] == pytest.approx(w["2027-01-12"] * 2)
-    none = lab.withbot(v6, pd.Series(dtype=float), pd.DataFrame({"price": [], "share": []}, index=pd.DatetimeIndex([]), dtype=float)); assert (none == 100).all()                                     # no bot, no Bitcoin
+    none = lab.withbot(v6, pd.Series(dtype=float), pd.DataFrame({"price": [], "share": []}, index=pd.DatetimeIndex([]), dtype=float)); assert (none == 100).all()   # no bot, no Bitcoin

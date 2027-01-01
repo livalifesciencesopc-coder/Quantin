@@ -88,10 +88,12 @@ def brake(v6: pd.Series, known: pd.Series, spy: pd.Series, bills: pd.Series | No
 
 
 def withbot(v6: pd.Series, known: pd.Series, bot: pd.DataFrame, start: str = LATE) -> pd.Series:
-    """v6 with up to 20% of the fund in Bitcoin, on every day of `v6` from `start` on. `bot`: its price and share by day, as noted in its run the night after that day.
-    A night without a run keeps the last share; the price catches up at the next one. Days already in `known` stay as they were recorded."""
+    """v6 with up to 20% of the fund in Bitcoin, on every day of `v6` from `start` on. `bot`: its price and share by the moment of each run (UTC).
+    A run belongs to the last trading day that had closed by then, wherever in the world the laptop is. A night without a run keeps the last share; the price
+    catches up at the next one. Days already in `known` stay as they were recorded."""
     from .bot import COST as FEE
-    out = known.dropna().to_dict(); days = v6.index[v6.index >= pd.Timestamp(start)]; B = bot.reindex(bot.index.union(days)).ffill().reindex(days); f = (BOT_MAX * B.share).fillna(0.0)
+    at = v6.index.searchsorted(bot.index - pd.Timedelta(hours=20), side="right") - 1; B = bot[at >= 0].groupby(v6.index[at[at >= 0]]).last()
+    out = known.dropna().to_dict(); days = v6.index[v6.index >= pd.Timestamp(start)]; B = B.reindex(B.index.union(days)).ffill().reindex(days); f = (BOT_MAX * B.share).fillna(0.0)
     for k, d in enumerate(days):
         if d in out: continue
         if k == 0: out[d] = float(v6[d]); continue
@@ -168,9 +170,9 @@ def update(end: str | None = None, start: str = START) -> Path:
     else:
         old, rows = None, 100 * new.reindex(columns=cols)
     both = rows if old is None else pd.concat([old, rows]); v6 = both["v6"].dropna(); bil, bf = Path("data/reference/bil_full.csv"), Path("bot/history.csv")
-    bot = pd.read_csv(bf, parse_dates=["day"]).set_index("day")[["price", "share"]] if bf.exists() else pd.DataFrame({"price": [], "share": []}, index=pd.DatetimeIndex([]), dtype=float)
+    bot = pd.read_csv(bf) if bf.exists() else pd.DataFrame({"time": [], "price": [], "share": []}); bot = bot.set_index(pd.DatetimeIndex(pd.to_datetime(bot.time, utc=True)).tz_localize(None))[["price", "share"]].astype(float)
     lines = {"brake": brake(v6, both["brake"], spy, paper._spy(bil) if bil.exists() else None), "withbot": withbot(v6, both["withbot"], bot)}
-    left = {"brake": ("BIL", 1 - float(brake_share(spy).get(pd.Timestamp(end).to_period("M") - 1, 1.0))), "withbot": ("Bitcoin", BOT_MAX * float(bot.share[:end].iloc[-1]) if len(bot[:end]) else 0.0)}
+    left = {"brake": ("BIL", 1 - float(brake_share(spy).get(pd.Timestamp(end).to_period("M") - 1, 1.0))), "withbot": ("Bitcoin", BOT_MAX * float(bot.share.iloc[-1]) if len(bot) else 0.0)}
     for r, line in lines.items():
         rows[r] = line.reindex(rows.index); name, x = left[r]
         if len(line): state[r] = {**{t: w * (1 - x) for t, w in state.get("v6", {}).items()}, name: x}

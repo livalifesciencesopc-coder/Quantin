@@ -203,7 +203,7 @@ def bitcoin_bot() -> str:
     if not st or not f.exists(): return out + "<p>It starts at the next refresh.</p>" + test
     h = pd.read_csv(f); x = h.iloc[-1]; n = len(st["answers"]); t = _rows("bot/trades.csv"); note = f" {e(st['locked'].capitalize())}: it will not buy." if st["locked"] else f" {e(str(x.note).capitalize())}." if isinstance(x.note, str) and x.note else ""
     out += (f"<p>{money(bot.CASH)} since {day(st['started'])} is now <b>{money(x.value)}</b> ({pct(x.value / bot.CASH - 1)}). Bitcoin held all the time: {money(x.held)}. "
-            f"It has <b>{x.share:.0%}</b> in Bitcoin, because {'no answer is' if not x.yes else f'{int(x.yes)} of {n} answers are'} yes.{note}</p>")
+            f"It has <b>{x.share:.0%}</b> in Bitcoin, because {'no answer is' if not x.yes else f"{int(x.yes)} of {n} answers {'is' if x.yes == 1 else 'are'}"} yes.{note}</p>")
     if len(h) >= 2:
         from . import paper
         spy = paper._spy(); s = spy.reindex(spy.index.union(pd.to_datetime(h.day))).ffill()[pd.to_datetime(h.day)]
