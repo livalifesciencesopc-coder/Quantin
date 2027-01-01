@@ -44,3 +44,21 @@ beat the S&P after 12 months. So the short side needs a closer look before money
 N13 added 01 Jan 2027, 00:28 UTC, before it was run.
 
 01 Jan 2027, 00:28 UTC: data fix after round three. Trina Solar (a Chinese share traded as a receipt) was counted as one of the 200 largest US companies; such shares are now left out and all rounds were run again. Same questions, no new ones.
+
+## Blind test of the judge
+
+Written 01 Jan 2027, 03:29 UTC, before any case was put to an AI.
+
+The judge rules on 267 past falls from the company's own announcement, rewritten without names, dates or amounts. It rules twice on the same text: plain, and with the
+Buffett and Munger lessons (`LESSONS` in quantin/watch/trial.py). Cases the strong model can name are left out. It has no web search here, so the live judge should do a little better.
+
+| # | Question | Guess | Why |
+|---|---|---|---|
+| B1 | When it says scare, how often is it one? (53% of all cases are) | 62% to 68% | Results and forecasts show some of the trouble already |
+| B2 | When it says problem, how often is it one? (23% are) | 35% to 45% | Halved profits are hard to see a year ahead; most come from slumps nobody announced |
+| B3 | Result of its trades over 6 months, against the S&P 500 | Buys +1 to +3 points, shorts +2 to +5 | From B1, B2 and the table of outcomes |
+| B4 | Do the lessons help? | Hardly: less than 3 points more often right | The model has read Buffett already |
+| B5 | Share of cases it recognises after the rewrite | Under 10% | |
+
+**How it will be read.** The lessons stay in only if they are right more often in scares and problems together, and not worse in either 2012-19 or 2020-23. If the judge without them is right
+less than 60% of the time on scares, the desk keeps trading on paper but I won't suggest real money for it.

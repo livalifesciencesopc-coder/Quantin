@@ -5,7 +5,8 @@ import pandas as pd
 from judge import k, e
 from shocks import stat
 
-k["what"] = np.where(k.fate == "panic", "scare", np.where(k.severe, "problem", "dent")); y = k[k.rel126.notna()].copy(); y["cap"] = y.rel126.clip(-.5, .5)
+k["what"] = np.where(k.fate == "panic", "scare", np.where(k.severe, "problem", "dent")); k[["ticker", "day", "what", "rel126", "month", "late"]].to_csv("data/news_truth.csv", index=False)
+y = k[k.rel126.notna()].copy(); y["cap"] = y.rel126.clip(-.5, .5)
 print("\n=== three outcomes, 6 months, stock minus S&P: mean | each trade capped at 50 points | median | beat the S&P")
 for n, q in (("2012-19", ~y.late), ("2020-23", y.late), ("all", y.late | True)):
     for w in ("scare", "dent", "problem"):
