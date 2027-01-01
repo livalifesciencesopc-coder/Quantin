@@ -1,6 +1,7 @@
 """B8 to B10: slow trend rules on Bitcoin, one decision a day. Guesses in guesses.md.
 A rule looks at closes up to 00:00 UTC and trades at the price of 02:43 UTC, when Quantin's nightly job runs. 0.15% a side on what moves. Idle money earns nothing.
-The exam years are cut off when prices are loaded; exam.py is the only script that opens them."""
+The exam years are cut off when prices are loaded; exam.py is the only script that opens them.
+Returns are labelled by the day they were earned. Until the review of 1 Jan 2027 they carried the day before, which left 1 and 2 January 2024 out of every test."""
 import sys
 
 import numpy as np
@@ -30,12 +31,17 @@ def votes(c):
 def calm(c, target=.40, days=60): return (target / (c.pct_change().rolling(days).std() * 365 ** .5)).clip(upper=1.0)
 
 
+def gain(p):
+    """Bitcoin's own return from one 02:43 to the next, labelled by the day it starts."""
+    r = (p.shift(-1) / p - 1).fillna(0); r.index = r.index + pd.Timedelta(days=1); return r
+
+
 def run(w, p, cost=COST, band=.05):
     """Daily growth of an account that wants share w (known at the close) in Bitcoin. It trades when it is more than `band` away from that share, or wants to be fully out."""
     r = p.shift(-1) / p - 1; have, R, X, M = 0.0, [], [], []
     for a, b in zip(w.fillna(0).to_numpy(), r.to_numpy()):
         move = a - have if abs(a - have) > band or (a == 0 and have > 0) else 0.0; have += move; g = -cost * abs(move); b = 0.0 if np.isnan(b) else b; R.append((1 + g) * (1 + have * b) - 1); X.append(have); M.append(abs(move)); have = have * (1 + b) / (1 + have * b)
-    return pd.DataFrame({"r": R, "in": X, "moved": M}, w.index)
+    return pd.DataFrame({"r": R, "in": X, "moved": M}, w.index + pd.Timedelta(days=1))
 
 
 def stats(r): v = (1 + r).cumprod(); return v.iloc[-1] ** (365 / len(r)) - 1, r.mean() / r.std() * 365 ** .5 if r.std() > 0 else 0.0, (v / v.cummax().clip(lower=1) - 1).min()
@@ -48,7 +54,7 @@ def skill(r, b):
 
 def luck(x, p, n=2000, seed=1):
     """Share of accounts with the same holdings on shuffled dates (the whole series moved round by a random number of days) that did as well per unit of risk."""
-    r = (p.shift(-1) / p - 1).reindex(x.index).fillna(0).to_numpy(); w = x["in"].to_numpy(); c = COST * x.moved.to_numpy(); s = lambda w, c: (lambda z: z.mean() / z.std())(w * r - c); mine = s(w, c); g = np.random.default_rng(seed).integers(30, len(w) - 30, n); return float(np.mean([s(np.roll(w, k), np.roll(c, k)) >= mine for k in g]))
+    r = gain(p).reindex(x.index).to_numpy(); w = x["in"].to_numpy(); c = COST * x.moved.to_numpy(); s = lambda w, c: (lambda z: z.mean() / z.std())(w * r - c); mine = s(w, c); g = np.random.default_rng(seed).integers(30, len(w) - 30, n); return float(np.mean([s(np.roll(w, k), np.roll(c, k)) >= mine for k in g]))
 
 
 def line(name, x, b):
@@ -58,7 +64,7 @@ def line(name, x, b):
 
 
 if __name__ == "__main__":
-    c, p = load(); b = (p.shift(-1) / p - 1).fillna(0); hold = pd.DataFrame({"r": b, "in": 1.0, "moved": 0.0}); V = votes(c); print("growth a year, Sharpe, worst fall, share of the time in, full moves a year, extra return at equal market risk. 2013-18 | 2019-23"); line("hold Bitcoin", hold, b)
+    c, p = load(); b = gain(p); hold = pd.DataFrame({"r": b, "in": 1.0, "moved": 0.0}); V = votes(c); print("growth a year, Sharpe, worst fall, share of the time in, full moves a year, extra return at equal market risk. 2013-18 | 2019-23"); line("hold Bitcoin", hold, b)
     print("\nB8. Twelve rules, all in or all out"); H = {s: stats(b[slice(*P[s])]) for s in P}; ok = 0
     for k in V: x = run(V[k], p); line(k, x, b); z = {s: stats(x.r[slice(*P[s])]) for s in P}; ok += all(z[s][0] > 0 and z[s][1] > H[s][1] and z[s][2] > H[s][2] for s in P)
     print(f"  {ok} of {V.shape[1]} make money, beat holding on Sharpe and have a smaller worst fall in both periods")
@@ -67,4 +73,4 @@ if __name__ == "__main__":
         x = run(w, p); line(n, x, b); line("  costs doubled", run(w, p, 2 * COST), b); print(f"  {'  same holdings on shuffled dates':34s}" + " | ".join(f"{luck(x[s:e], p):.1%} did as well per unit of risk" for s, e in P.values()))
     print("\nneighbours of the vote"); [line(n, run(w, p), b) for n, w in {"averages only": V.iloc[:, :4].mean(axis=1), "highs only": V.iloc[:, 4:8].mean(axis=1), "up-over only": V.iloc[:, 8:].mean(axis=1), "six fastest": V.iloc[:, [0, 1, 4, 5, 8, 9]].mean(axis=1), "six slowest": V.iloc[:, [2, 3, 6, 7, 10, 11]].mean(axis=1), "majority: all in above half": (W > .5).astype(float), "wild: 30% a year": W * calm(c, .3), "wild: 50% a year": W * calm(c, .5), "wild: 30 days": W * calm(c, days=30), "wild: 90 days": W * calm(c, days=90)}.items()]
     print("\nwhen the job only runs Tuesday to Saturday"); q = W.copy(); q[q.index.dayofweek >= 5] = np.nan; q = q.ffill(); line("vote", run(q, p), b); q2 = (W * calm(c)).copy(); q2[q2.index.dayofweek >= 5] = np.nan; line("vote, less when wild", run(q2.ffill(), p), b)
-    y = lambda r: ((1 + r).groupby(r.index.year).prod() - 1); print("\nby year, %"); print((100 * pd.DataFrame({"hold": y(b), **{n: y(run(w, p).r) for n, w in A.items()}})["2013":] if False else (100 * pd.DataFrame({"hold": y(b), **{n: y(run(w, p).r) for n, w in A.items()}})).loc[2013:]).round(0).astype(int).T.to_string())
+    y = lambda r: ((1 + r).groupby(r.index.year).prod() - 1); print("\nby year, %"); print((100 * pd.DataFrame({"hold": y(b), **{n: y(run(w, p).r) for n, w in A.items()}})).loc[2013:2023].round(0).astype(int).T.to_string())

@@ -4,12 +4,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from slow import calm, run, skill, votes
+from slow import calm, gain, run, skill, votes
 
 END, R = "2023-12-31", []; book = {}
 for f in sorted(Path("data/bitcoin/coins").glob("*.csv")):
-    d = pd.read_csv(f); c = pd.Series(d.PriceUSD.to_numpy(float), pd.to_datetime(d.time.str[:10])).asfreq("D").ffill()[:END]; p = c.shift(-1); b = (p.shift(-1) / p - 1).fillna(0); V = votes(c).mean(axis=1); s = c.index[0] + pd.Timedelta(days=365); s = max(s, pd.Timestamp("2013-01-01")) if f.stem == "btc" else s
-    st = lambda r: ((1 + r).prod() ** (365 / len(r)) - 1, r.mean() / r.std() * 365 ** .5, ((1 + r).cumprod() / (1 + r).cumprod().cummax() - 1).min()); x, y = run(V, p, .003)[s:], run(V * calm(c), p, .003)[s:]; h, a, z = st(b[s:]), st(x.r), st(y.r); k = skill(y.r, b[s:]); book[f.stem] = pd.DataFrame({"hold": b[s:], "rule": y.r})
+    d = pd.read_csv(f); c = pd.Series(d.PriceUSD.to_numpy(float), pd.to_datetime(d.time.str[:10])).asfreq("D").ffill()[:END]; p = c.shift(-1); b = gain(p)[:END]; V = votes(c).mean(axis=1); s = c.index[0] + pd.Timedelta(days=365); s = max(s, pd.Timestamp("2013-01-01")) if f.stem == "btc" else s
+    st = lambda r: ((1 + r).prod() ** (365 / len(r)) - 1, r.mean() / r.std() * 365 ** .5, ((1 + r).cumprod() / (1 + r).cumprod().cummax() - 1).min()); x, y = run(V, p, .003)[s:END], run(V * calm(c), p, .003)[s:END]; h, a, z = st(b[s:]), st(x.r), st(y.r); k = skill(y.r, b[s:]); book[f.stem] = pd.DataFrame({"hold": b[s:], "rule": y.r})
     R.append(dict(coin=f.stem, since=str(s)[:7], hold=h[0], hold_sh=h[1], hold_dd=h[2], vote=a[0], vote_sh=a[1], vote_dd=a[2], calm=z[0], calm_sh=z[1], calm_dd=z[2], extra=k[0], t=k[1]))
 r = pd.DataFrame(R).set_index("coin"); print((r.drop(columns="since") * [100, 1, 100, 100, 1, 100, 100, 1, 100, 100, 1]).round({"hold_sh": 2, "vote_sh": 2, "calm_sh": 2, "t": 1}).round({c: 0 for c in ("hold", "hold_dd", "vote", "vote_dd", "calm", "calm_dd", "extra")}).assign(since=r.since).to_string())
 o = r.drop("btc"); print(f"\n{len(o)} other coins: the vote beats holding on Sharpe in {(o.vote_sh > o.hold_sh).sum()}, with less in wild times in {(o.calm_sh > o.hold_sh).sum()}; made money: holding {(o.hold > 0).sum()}, vote {(o.vote > 0).sum()}, less when wild {(o.calm > 0).sum()}; extra at equal risk above 0 in {(o.extra > 0).sum()}, middle {o.extra.median():+.0%} a year")

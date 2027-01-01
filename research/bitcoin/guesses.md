@@ -56,3 +56,21 @@ made on 2013-2023; in the exam years it makes no difference (+13.4% against +13.
 |---|---|---|
 | B16 | v6 with up to 10%, 20% or 30% of the fund in Bitcoin when the bot says so (that share times the bot's share), the rest always in v6. 0.30% a side on Bitcoin. 2013-18, 2019-23, and 2024-26, which is already seen for both | At 20%: +6 to +12 points a year in 2013-18, +3 to +5 in 2019-23, within 1 point in 2024-26; worst falls about the same as v6 alone; Sharpe better in all three |
 | B17 | Do the two move together? | Daily correlation under 0.25 |
+
+## The reviewer's verdict, and what was put right (1 Jan 2027)
+A separate agent was told to break the result. It rebuilt the rule from the raw minutes with its own code: same numbers, no look into the future. Its verdict: **holds with conditions.**
+1. **The exam is one ride.** On 1 January 2024 the rule was already 84% in Bitcoin, in a position open since 5 January 2023. That one made +66%; everything opened later lost 3%. Starting with cash on 1 April 2024 the bot makes +10% (Tuesday to Saturday) or +4% (every night).
+2. **The exam was not blind.** I had seen Bitcoin's monthly path in the post, and all 2,000 of the reviewer's random settings would have passed.
+3. **Luck.** In 2013-23 together the trend effect is real (about 1% by luck after 230 tries). 2019-23 alone would not survive a fair correction. 2024-26: extra return t 1.3, not proof.
+4. **The vote does the work.** "Less when wild" has added next to nothing since 2019. It stays, because it is part of the frozen rule and keeps the falls near 20 to 30%.
+5. **The edge is shrinking:** extra return at equal market risk +47% a year in 2013-16, +24% in 2017-20, +11% in 2021-26.
+6. **Settings barely matter, delay does:** a day late costs about 7 points a year in the exam.
+7. **Its estimate from here:** about +7% a year after costs, 90% range -14% to +58%, one chance in three of a loss over three years, worst fall around -31%.
+
+Put right after the review
+- **Dates.** Returns were labelled one day early, so 1 and 2 January 2024 (Bitcoin +6%) were in no test. Corrected, the exam reads: Bitcoin +15.7%, the frozen rule +59.7% at 0.15% a side; the bot as built (0.30%, 10 points) +53.3%, and +47.2% when it runs Tuesday to Saturday only. Nothing about the rule changed.
+- **Indian tax** was worked out for the 5-point version. For the bot: +53% becomes +28%.
+- The bot's own description no longer says it had never seen 2024-26.
+
+**B16, B17 (next to v6).** Daily correlation 0.01, 0.13 and 0.16. v6 with up to 20% in the bot: 37.1% a year against 18.2% (2013-18), 31.8% against 24.7% (2019-23), 20.6% against 19.2% (2024-26), worst falls 0 to 1 point deeper. But since 1 April 2024 it is 14.3% against 15.6%:
+the bot has been a drag since then. With the reviewer's estimate it would add about half a point a year. Guess for 2013-23 too low, for 2024-26 about right.

@@ -199,7 +199,8 @@ def bitcoin_bot() -> str:
     from . import bot
     st, f = bot.load(), Path("bot/history.csv"); out = "<h2>Bitcoin bot</h2>"
     out += (f"<p>It follows Bitcoin's trend with {money(bot.CASH)} of paper money. Every night it asks twelve yes-or-no questions about the price. The more yeses, the more Bitcoin it holds; the wilder the price swings, the less. The rest is cash.</p>")
-    test = "<p class='q'>In the test on 2024 to 2026, years the rule had never seen, it made 45% after costs while holding Bitcoin made 9%. Its worst fall was 22%, Bitcoin's 65%. That is no promise.</p>"
+    test = ("<p class='q'>Tested on 2024 to 2026 it made 47% after costs, with a worst fall of 22%. Holding Bitcoin made 16% with a fall of 65%; the S&amp;P 500 made 58%. But nearly all of the 47% came from one position opened in January 2023: "
+            "starting in April 2024 it would have made 10%. A fair guess from here is about 7% a year, with one chance in three of losing money over three years.</p>")
     if not st or not f.exists(): return out + "<p>It starts at the next refresh.</p>" + test
     h = pd.read_csv(f); x = h.iloc[-1]; n = len(st["answers"]); t = _rows("bot/trades.csv"); note = f" {e(st['locked'].capitalize())}: it will not buy." if st["locked"] else f" {e(str(x.note).capitalize())}." if isinstance(x.note, str) and x.note else ""
     out += (f"<p>{money(bot.CASH)} since {day(st['started'])} is now <b>{money(x.value)}</b> ({pct(x.value / bot.CASH - 1)}). Bitcoin held all the time: {money(x.held)}. "

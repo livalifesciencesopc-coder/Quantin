@@ -11,7 +11,8 @@ Two rules joined later. Both start at the close of 4 January 2027 at v6's value 
   "brake": in each month it holds v6 when the S&P 500's daily moves in the month before were of their usual size or smaller, and less of v6, with the rest in
   Treasury bills, when they were larger. Why: research/papers. On the US market since 1927 that cost about 1 point a year and cut the worst fall from 84% to 48%.
   "withbot": v6 with up to 20% of the fund in Bitcoin. The share is 20% times what the Bitcoin bot (quantin/bot.py) holds after its run that night, paid for out of v6.
-  Why: research/bitcoin/beside_v6.py. The two hardly move together, so the bot added to v6 in each of three periods with no deeper falls.
+  Why: research/bitcoin/beside_v6.py. The two hardly move together and the bot added to v6 in each of three periods, with worst falls about the same. But it has cost
+  about 1 point a year since April 2024, so this is here to be watched.
 
 Files (kept in git; history only ever gets new rows):
   lab/history.csv    one row per trading day

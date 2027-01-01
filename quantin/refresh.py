@@ -201,6 +201,7 @@ def screens(dates: list[str]) -> None:
 
 
 JOBS = [  # what, script, needs, finished when this exists, log, minutes a night
+    ("Prices of 25 other markets, to test the Bitcoin bot's rule on them", "research/trend/fetch.py", "research/trend/fetch.py", "data/trend/done.txt", "logs/trend_fetch.log", 10),
     ("Company announcements around past falls of the 200 largest, for the news judge's blind test", "research/news/releases.py", "data/news_shocks.csv", "data/news/done.txt", "logs/news_fetch.log", 60),
     ("The same for the 500 largest", "research/news/releases.py --500", "data/news_shocks_500.csv", "data/news/done_500.txt", "logs/news_fetch.log", 90),
     ("Old yearly reports for the 2000-2012 test", "research/exam/fetch.py", "data/exam/companies.csv", "data/exam/fetch_done.txt", "logs/exam_fetch.log", 240),

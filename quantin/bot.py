@@ -1,7 +1,9 @@
 """The Bitcoin bot: $10,000 of paper money that follows Bitcoin's trend. One decision a night.
 
 Siddharth asked for it on 1 Jan 2027, after a post about a Bitcoin bot. That bot loses money after costs, and so do the dip-buying and false-breakout bots its author
-names (research/bitcoin/fast.py). This slower rule held up in 2013-18, in 2019-23 and in 2024-26, which it had never seen (research/bitcoin/slow.py, exam.py).
+names (research/bitcoin/fast.py). This slower rule made money after costs in 2013-18, 2019-23 and 2024-26 (research/bitcoin/slow.py, exam.py, replay.py).
+How far to trust that: a separate reviewer rebuilt it and found no error that matters, but nearly all of the 2024-26 profit came from one position opened in January 2023,
+and the edge has been shrinking for years. Its estimate from here: about 7% a year, with one chance in three of a loss over three years.
 
 Every night, from Bitcoin's daily closes (the day ends at 00:00 UTC)
   1. Twelve yes-or-no questions: is it above its average of the last 50, 100, 150 and 200 days; was its last signal a highest close of 20, 55, 100 and 200 days rather
