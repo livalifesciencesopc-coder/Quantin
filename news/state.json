@@ -1,0 +1,15 @@
+{
+ "started": "2026-12-31",
+ "last": "2026-12-30",
+ "fund": 100.0,
+ "with_desk": 100.0,
+ "marks": [],
+ "trades": [
+  {
+   "id": "N001",
+   "ticker": "CDNS",
+   "side": "buy",
+   "status": "opens at the next close"
+  }
+ ]
+}
