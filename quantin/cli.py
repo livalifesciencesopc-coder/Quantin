@@ -260,6 +260,14 @@ def cmd_news(args):
     print(news.update().read_text())
 
 
+def cmd_bot(args):
+    """The Bitcoin bot: show it, run tonight's decision now, or lock and unlock its buying."""
+    from . import bot
+    if args.what == "run": r = bot.run(); print(f"{r['day']}: " + (f"{r['trade']['side']} ${r['trade']['dollars']:,.0f}" if r["trade"] else "no trade") + (f" ({r['note']})" if r["note"] else "") + "\n")
+    if args.what in ("lock", "unlock"): print(bot.lock(args.what == "lock") + "\n")
+    print(bot.report())
+
+
 def cmd_lab(args):
     """Value the forward-lab rules to the latest prices and show the scoreboard."""
     from . import lab
@@ -348,6 +356,7 @@ def main(argv=None):
     nr = ns.add_parser("rule", help="write down a ruling made by hand"); nr.add_argument("ticker"); nr.add_argument("verdict", choices=["scare", "problem", "neither"]); nr.add_argument("--sure", type=float, default=.5)
     for a in ("--news", "--why", "--wrong-if", "--sources"): nr.add_argument(a, required=True)
     nr.add_argument("--company", default=""); nr.add_argument("--by", default="by hand")
+    bb = sub.add_parser("bot", help="the Bitcoin bot, on paper: show it, or bot run / bot lock / bot unlock"); bb.add_argument("what", nargs="?", choices=["run", "lock", "unlock"]); bb.set_defaults(fn=cmd_bot)
     lb = sub.add_parser("lab", help="the forward lab: rules fixed in advance, run forward next to v6")
     lb.add_argument("--as-of"); lb.set_defaults(fn=cmd_lab)
 

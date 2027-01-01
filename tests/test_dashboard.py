@@ -48,3 +48,13 @@ def test_a_council_discussion_can_be_read_on_the_page(fund):
     d = dashboard.deliberation(f); assert [s for s, _ in d["seats"]] == ["Analyst", "Red team", "Risk officer", "CIO"] and d["ruling"] == "Red team wins." and "decision" not in d["seats"][0][1]
     t = dashboard.write(today=date(2026, 12, 30)).read_text()
     assert "<b>Big</b> order" in t and "<li>one</li>" in t and "&lt;b&gt;x" in t and "href='https://a.b/c'" in t and "Priced in" in t and "case text" not in t
+
+
+def test_the_bitcoin_bot_has_its_own_part(fund):
+    assert "It starts at the next refresh" in dashboard.bitcoin_bot()
+    (fund / "bot").mkdir(); (fund / "data/reference").mkdir(parents=True); (fund / "data/reference/spy_full.csv").write_text("Price,Close\nTicker,SPY\nDate,\n2026-12-31,700\n2027-01-04,707\n")
+    (fund / "bot/state.json").write_text(json.dumps(dict(started="2027-01-01", locked="", answers={"Is it <up>?": True, "Is it high?": False})))
+    (fund / "bot/history.csv").write_text("day,time,price,value,share,yes,swing,wanted,held,source,note\n2027-01-01,2027-01-02T02:43:00Z,50000,10000,0,0,.7,0,10000,Bitstamp,\n2027-01-04,2027-01-05T02:43:00Z,55000,10300.5,.3,1,.7,.3,11000,Bitstamp,no trade\n")
+    (fund / "bot/trades.csv").write_text("id,time,day,side,dollars,price,coins,cost,share_before,share_after,yes,swing,why\nB001,2027-01-02T02:43:00Z,2027-01-01,buy,3000,50000,.06,9,0,.3,1,.7,1 of 2 say yes\n")
+    t = dashboard.bitcoin_bot(); assert "$10,300" in t and "(+3.0%)" in t and "$11,000" in t and "<b>30%</b> in Bitcoin, because 1 of 2 answers are yes. No trade." in t and "Bought $3,000" in t and "Is it &lt;up&gt;?" in t
+    data = json.loads(re.search(r'id="bot-data">(.*?)</script>', t).group(1)); assert [s["values"][1] for s in data["series"]] == [3.005, 10.0, 1.0]

@@ -18,8 +18,9 @@ from .watch.settings import file_key
 
 OUT = Path("Quantin.html")
 PORTS = (("core", "Quantin's rule", "v6"), ("sp500", "S&P 500", "sp500"), ("top100", "100 largest, no rule", "top100"))
-LAB = (("v6", "Core rule v6 (the fund)", "v6"), ("brake", "v6 with a brake", "v6-dash"), ("sp500", "S&P 500", "sp500"), ("eight", "Eight", "eight"), ("gurus", "Investor-backed", "gurus"), ("mega8", "8 largest", "mega8"))
+LAB = (("v6", "Core rule v6 (the fund)", "v6"), ("brake", "v6 with a brake", "v6-dash"), ("withbot", "v6 with the Bitcoin bot", "v6-dot"), ("sp500", "S&P 500", "sp500"), ("eight", "Eight", "eight"), ("gurus", "Investor-backed", "gurus"), ("mega8", "8 largest", "mega8"))
 LAB_SAYS = {"v6": "The frozen rule the paper fund follows", "brake": "v6, with part of it in Treasury bills after a month when the market swung more than usual. Joins on 4 Jan 2027 at v6's value",
+            "withbot": "v6, with up to 20% of the fund in Bitcoin when the bot holds it. Joins on 4 Jan 2027 at v6's value",
             "sp500": "The benchmark, dividends included",
             "eight": "v6's list, sales growing 5%+ a year, the 8 largest, equal money",
             "gurus": "v6's list, only names two or more of 87 famous investors hold at 3%+", "mega8": "The 8 largest companies, no other rule, equal money"}
@@ -54,13 +55,13 @@ def table(head: list[str], rows: list[list[str]], cls: str = "", num: tuple = ()
 
 
 def swatch(c: str) -> str:
-    """The colour key of a line. A version of another rule keeps that rule's colour, dashed."""
-    v = f"var(--{c.removesuffix('-dash')})"; return f"background:repeating-linear-gradient(90deg,{v} 0 4px,transparent 4px 6px)" if c.endswith("-dash") else f"background:{v}"
+    """The colour key of a line. A version of another rule keeps that rule's colour, dashed or dotted."""
+    hue, _, cut = c.partition("-"); v = f"var(--{hue})"; on, off = {"dash": (4, 6), "dot": (2, 4)}.get(cut, (0, 0)); return f"background:repeating-linear-gradient(90deg,{v} 0 {on}px,transparent {on}px {off}px)" if cut else f"background:{v}"
 
 
 def chart(cid: str, label: str, dates: list[str], series: list[tuple[str, str, list]], unit: str) -> str:
     """series: (name, colour role, values). The script at the bottom of the page draws it."""
-    data = dict(label=label, dates=dates, unit=unit, series=[dict(name=n, color=f"var(--{c.removesuffix('-dash')})", dash=c.endswith("-dash"), values=v) for n, c, v in series])
+    data = dict(label=label, dates=dates, unit=unit, series=[dict(name=n, color=f"var(--{c.partition('-')[0]})", dash={"dash": "6 4", "dot": "2 4"}.get(c.partition("-")[2], ""), values=v) for n, c, v in series])
     legend = "".join(f'<span><i style="{swatch(c)}"></i>{e(n)}</span>' for n, c, _ in series)
     show = (lambda v: "" if v is None else (pct(v / 100) if unit == "pct" else f"${v:,.2f}"))
     rows = [[e(day(d))] + [show(v[i]) for _, _, v in series] for i, d in list(enumerate(dates))[::-1][:60]]
@@ -122,10 +123,10 @@ def lab() -> str:
     rows = []
     for k, name, c in LAB:
         s = h[k].dropna() if k in h else pd.Series(dtype=float)
-        if s.empty: rows.append([e(name), "not yet" if k == "brake" else "not running", "", "", e(LAB_SAYS[k])]); continue
+        if s.empty: rows.append([e(name), "not yet" if k in ("brake", "withbot") else "not running", "", "", e(LAB_SAYS[k])]); continue
         own = sorted(w.get(k, {}).get("weights", {}).items(), key=lambda kv: -kv[1])
         rows.append([f"<i class='key' style='{swatch(c)}'></i>{e(name)}", f"${last[k]:.2f}", "" if k == "sp500" else pct((last[k] - last["sp500"]) / 100),
-                     pct((s / s.cummax() - 1).min()), e(LAB_SAYS[k]) + (f"<div class='q'>{dict(own).get('BIL', 0):.0%} in Treasury bills now, the rest like v6</div>" if k == "brake" else f"<div class='q'>{e(', '.join(t for t, _ in own[:8]))}{' and ' + str(len(own) - 8) + ' more' if len(own) > 8 else ''}</div>" if k != "sp500" else "")])
+                     pct((s / s.cummax() - 1).min()), e(LAB_SAYS[k]) + (f"<div class='q'>{dict(own).get('BIL', dict(own).get('Bitcoin', 0)):.0%} in {'Treasury bills' if k == 'brake' else 'Bitcoin'} now, the rest like v6</div>" if k in ("brake", "withbot") else f"<div class='q'>{e(', '.join(t for t, _ in own[:8]))}{' and ' + str(len(own) - 8) + ' more' if len(own) > 8 else ''}</div>" if k != "sp500" else "")])
     out += f"<p>$100 in each rule from the close of {day(START)}, after {n} trading day{'s' if n != 1 else ''}. Under 250 days says nothing; three years says something.</p>"
     if n >= 2: out += chart("lab", "Growth of 100 dollars in each rule", list(h.date.astype(str).str[:10]), [(name, c, [None if pd.isna(x) else round(float(x), 3) for x in h[k]]) for k, name, c in LAB if k in h and h[k].notna().any()], "usd")
     return out + table(["Rule", "$100 is now", "Against S&amp;P", "Worst fall", "What it does and holds"], rows, num=(1, 2, 3))
@@ -194,6 +195,24 @@ def news_desk() -> str:
     return out + (f"<p>Waiting for a ruling: {e(', '.join(w['ticker'] for w in left))}." + ("" if file_key() else " The judge needs the AI key.") + "</p>" if left else "")
 
 
+def bitcoin_bot() -> str:
+    from . import bot
+    st, f = bot.load(), Path("bot/history.csv"); out = "<h2>Bitcoin bot</h2>"
+    out += (f"<p>It follows Bitcoin's trend with {money(bot.CASH)} of paper money. Every night it asks twelve yes-or-no questions about the price. The more yeses, the more Bitcoin it holds; the wilder the price swings, the less. The rest is cash.</p>")
+    test = "<p class='q'>In the test on 2024 to 2026, years the rule had never seen, it made 45% after costs while holding Bitcoin made 9%. Its worst fall was 22%, Bitcoin's 65%. That is no promise.</p>"
+    if not st or not f.exists(): return out + "<p>It starts at the next refresh.</p>" + test
+    h = pd.read_csv(f); x = h.iloc[-1]; n = len(st["answers"]); t = _rows("bot/trades.csv"); note = f" {e(st['locked'].capitalize())}: it will not buy." if st["locked"] else f" {e(str(x.note).capitalize())}." if isinstance(x.note, str) and x.note else ""
+    out += (f"<p>{money(bot.CASH)} since {day(st['started'])} is now <b>{money(x.value)}</b> ({pct(x.value / bot.CASH - 1)}). Bitcoin held all the time: {money(x.held)}. "
+            f"It has <b>{x.share:.0%}</b> in Bitcoin, because {'no answer is' if not x.yes else f'{int(x.yes)} of {n} answers are'} yes.{note}</p>")
+    if len(h) >= 2:
+        from . import paper
+        spy = paper._spy(); s = spy.reindex(spy.index.union(pd.to_datetime(h.day))).ffill()[pd.to_datetime(h.day)]
+        out += chart("bot", "Gain of the bot, of holding Bitcoin and of the S&P 500", list(h.day), [("Bitcoin bot", "bot", [round(100 * (v / bot.CASH - 1), 3) for v in h.value]), ("Bitcoin held", "btc", [round(100 * (v / bot.CASH - 1), 3) for v in h.held]), ("S&P 500", "sp500", [round(100 * (v / s.iloc[0] - 1), 3) for v in s])], "pct")
+    rows = [[day(r["time"][:10]), f"{'Bought' if r['side'] == 'buy' else 'Sold'} {money(float(r['dollars']))}", money(float(r["price"])), f"{float(r['share_after']):.0%}", e(r["why"][:1].upper() + r["why"][1:])] for r in t[::-1][:12]]
+    out += table(["Date", "Trade", "Bitcoin at", "In Bitcoin after", "Why"], rows, num=(2, 3)) if rows else "<p>No trades yet.</p>"
+    return out + f"<details><summary>The twelve questions</summary>{table(['Question', 'Now'], [[e(q), 'Yes' if a else 'No'] for q, a in st['answers'].items()])}</details>" + test
+
+
 def council() -> str:
     fs = sorted(Path("desk/deliberations").glob("*.md"), reverse=True)[:10]
     out = "<h2>The council</h2><p>An analyst makes the case, a red team attacks it, a risk officer sizes it, the CIO rules. "
@@ -248,6 +267,7 @@ def machine(st: dict, today: date) -> str:
             ["Red-flag desk", "Names stocks to avoid", "Calls by hand, no power yet"], ["Undercurrents desk", "Names stocks to own", "Calls by hand, no power yet"],
             ["Filing listener", f"Reads new SEC filings after every refresh", ok if inbox else "<span class='off'>\u25cb Starts at the next refresh</span>"],
             ["News desk", "Buys scares and shorts lasting problems, on paper", ok if live and Path("news/state.json").exists() else off + "<div class='q'>needs an AI key to rule by itself</div>"],
+            ["Bitcoin bot", "Follows Bitcoin's trend with its own paper money, one decision a night", ok if Path("bot/history.csv").exists() else "<span class='off'>\u25cb Starts at the next refresh</span>"],
             ["Council", "Analyst, red team, risk officer and CIO argue over each serious event", ok if live else off + "<div class='q'>needs an AI key</div>"],
             ["Prices", f"{'Free ones from Yahoo since ' + day(sh) + ', because Sharadar has lapsed' if lapsed else 'Sharadar'}. Latest: {day(st['last'])}", bad_ if old else ok],
             ["Company accounts", f"From the SEC, updated every 30 days. Last: {day(acc)}", ok if (today - date.fromisoformat(acc)).days <= 45 else bad_]]
@@ -257,9 +277,9 @@ def machine(st: dict, today: date) -> str:
 
 CSS = """
 :root{color-scheme:light;--page:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--wash:#f4f4f4;--good:#006c10;--bad:#b52a2b;
---v6:#257de0;--sp500:#f47230;--eight:#00b894;--gurus:#f2a600;--mega8:#ee7fac;--top100:#6a4ce2}
+--v6:#257de0;--sp500:#f47230;--eight:#00b894;--gurus:#f2a600;--mega8:#ee7fac;--top100:#6a4ce2;--bot:#6a4ce2;--btc:#00b894}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--wash:#242424;--good:#53c556;--bad:#f07f7f;
---v6:#338ced;--sp500:#e76624;--eight:#00a888;--gurus:#d28e05;--mega8:#e24d8b;--top100:#9887ef}}
+--v6:#338ced;--sp500:#e76624;--eight:#00a888;--gurus:#d28e05;--mega8:#e24d8b;--top100:#9887ef;--bot:#9887ef;--btc:#00a888}}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:1080px;margin:0 auto;padding:28px 24px 72px}header{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--ink2);margin-bottom:28px}header b{color:var(--ink)}
 h1{font-size:clamp(26px,4vw,38px);line-height:1.15;font-weight:650;letter-spacing:-.015em;margin:0 0 10px;text-wrap:balance}h2{font-size:19px;font-weight:650;margin:0 0 6px}h3{font-size:15px;margin:16px 0 4px}
@@ -293,7 +313,7 @@ document.querySelectorAll('.chart').forEach(box=>{
   for(let v=lo;v<=hi+step/1e6;v+=step){const z=Math.abs(v)<step/1e6;mk('line',{x1:m.l,x2:W-m.r,y1:Y(v),y2:Y(v),stroke:z&&d.unit==='pct'?'var(--axis)':'var(--grid)'},svg);mk('text',{x:m.l-8,y:Y(v)+4,'text-anchor':'end'},svg).textContent=tick[d.unit](z?0:v)}
   const n=Math.min(t.length,Math.max(2,Math.floor(W/130)));for(let i=0;i<n;i++){const v=t[0]+(t[t.length-1]-t[0])*(n>1?i/(n-1):0);mk('text',{x:X(v),y:H-6,'text-anchor':i===0?'start':i===n-1?'end':'middle'},svg).textContent=dm(v)}
   cross=mk('line',{y1:m.t,y2:H-m.b,stroke:'var(--axis)',visibility:'hidden'},svg);
-  d.series.forEach(s=>{let q='';s.values.forEach((v,i)=>{if(v!==null)q+=(q&&s.values[i-1]!==null?'L':'M')+X(t[i]).toFixed(1)+' '+Y(v).toFixed(1)});mk('path',{d:q,fill:'none',stroke:s.color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':s.dash?'butt':'round','stroke-dasharray':s.dash?'6 4':'none'},svg)});
+  d.series.forEach(s=>{let q='';s.values.forEach((v,i)=>{if(v!==null)q+=(q&&s.values[i-1]!==null?'L':'M')+X(t[i]).toFixed(1)+' '+Y(v).toFixed(1)});mk('path',{d:q,fill:'none',stroke:s.color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':s.dash?'butt':'round','stroke-dasharray':s.dash||'none'},svg)});
   d.series.forEach(s=>{const i=s.values.length-1;if(s.values[i]!==null)mk('circle',{cx:X(t[i]),cy:Y(s.values[i]),r:4,fill:s.color,stroke:'var(--page)','stroke-width':2},svg)})}
  function show(i){at=i;const x=X(t[i]);cross.setAttribute('x1',x);cross.setAttribute('x2',x);cross.setAttribute('visibility','visible');tip.replaceChildren();const h=document.createElement('div');h.textContent=dl(t[i]);tip.appendChild(h);
   d.series.map(s=>({s,v:s.values[i]})).filter(r=>r.v!==null).sort((a,b)=>b.v-a.v).forEach(({s,v})=>{const r=document.createElement('div'),k=document.createElement('i'),b=document.createElement('b'),n=document.createElement('span');k.style.background=s.color;b.textContent=fmt[d.unit](v);n.textContent=s.name;r.append(k,b,n);tip.appendChild(r)});
@@ -315,7 +335,7 @@ def write(out: Path = OUT, today: date | None = None) -> Path:
     warn = f"<p class='warn'>Prices are {age} days old. The numbers below are from {day(st['last'])}.</p>" if age > 5 else ""
     sec = lambda x: f"<section>{x}</section>" if x else ""
     body = (f"<header><b>Quantin</b><span>Prices to {day(st['last'])}. Page written {datetime.now():%H:%M} on {day(today)}.</span></header>{warn}{part(lead, st)}"
-            f"<section class='two'><div>{part(history)}</div><aside>{part(next_dates, st, today)}</aside></section>{sec(part(holdings, st))}{sec(part(news_desk))}{sec(part(lab))}{sec(part(calls, st['last']))}{sec(part(council))}"
+            f"<section class='two'><div>{part(history)}</div><aside>{part(next_dates, st, today)}</aside></section>{sec(part(holdings, st))}{sec(part(news_desk))}{sec(part(bitcoin_bot))}{sec(part(lab))}{sec(part(calls, st['last']))}{sec(part(council))}"
             f"{sec(part(filings, st, today))}{sec(part(candidates))}{sec(part(machine, st, today))}")
     tmp = out.with_suffix(".part")
     tmp.write_text(f"<!DOCTYPE html>\n<html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Quantin</title><style>{CSS}</style></head><body><main>{body}</main><script>{JS}</script></body></html>\n", encoding="utf-8")

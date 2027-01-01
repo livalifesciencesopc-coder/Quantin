@@ -14,6 +14,7 @@
 ```bash
 python -m quantin check     # what the rule holds now
 python -m quantin paper     # update the paper portfolio and write paper/reports/<date>.md
+python -m quantin bot       # the Bitcoin bot (paper): what it holds and why; `bot lock` stops it buying, `bot unlock` lets it again
 python -m quantin page      # rewrite Quantin.html, the fund on one page (every refresh does this too; double-click it)
 python -m quantin refresh   # download fresh prices (about 1 GB), then update the paper portfolio
 python -m quantin refresh --accounts   # before each 31 March / 30 September check: new SEC accounts too

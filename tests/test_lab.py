@@ -56,9 +56,19 @@ def test_the_brake_holds_less_after_a_wild_month_and_keeps_what_was_recorded():
     spy = (1 + step * [1 if k % 2 else -1 for k in range(len(i))]).cumprod(); share = lab.brake_share(spy); jan = pd.Period("2027-01", "M")
     assert share[jan - 1] == pytest.approx(1, abs=.02) and share[jan] == pytest.approx(1 / 16, rel=.05)
     days = i[i >= "2026-12-30"]; v6 = pd.Series([100 * 1.01 ** k for k in range(len(days))], index=days); b = lab.brake(v6, pd.Series(dtype=float), spy)
-    assert b.index[0] == pd.Timestamp(lab.BRAKE) and b.iloc[0] == v6[lab.BRAKE] and b["2027-01-29"] == pytest.approx(v6["2027-01-29"], rel=.005)   # starts at v6's value, all in during January
+    assert b.index[0] == pd.Timestamp(lab.LATE) and b.iloc[0] == v6[lab.LATE] and b["2027-01-29"] == pytest.approx(v6["2027-01-29"], rel=.005)   # starts at v6's value, all in during January
     feb = b["2027-02"]; assert feb.iloc[-1] / feb.iloc[0] == pytest.approx((1 + .01 / 16) ** (len(feb) - 1), rel=.002)                              # one sixteenth of the rise in February
     assert b["2027-02-01"] / b["2027-01-29"] == pytest.approx(1 + .01 / 16 - 2 * lab.COST * 15 / 16, abs=2e-5)                                     # and the move is paid for
     again = lab.brake(v6, b[:"2027-02-10"] * 2, spy); assert again["2027-02-10"] == b["2027-02-10"] * 2 and again["2027-02-11"] == pytest.approx(b["2027-02-11"] * 2)
     bills = pd.Series(1.0001 ** pd.RangeIndex(len(i)), index=i); flat = lab.brake(v6 * 0 + 100, pd.Series(dtype=float), spy, bills)["2027-02"]
     assert flat.iloc[-1] / flat.iloc[0] == pytest.approx(1 + .0001 * 15 / 16 * (len(flat) - 1), rel=1e-4)                                          # the rest earns interest
+
+
+def test_v6_with_the_bot_holds_a_fifth_of_what_the_bot_holds():
+    days = pd.bdate_range("2027-01-01", "2027-01-15"); v6 = pd.Series(100.0, index=days); cal = pd.date_range("2027-01-01", "2027-01-15")
+    b = pd.DataFrame({"price": [100.0 if d < pd.Timestamp("2027-01-11") else 200.0 for d in cal], "share": [0.0 if d < pd.Timestamp("2027-01-07") else 0.5 for d in cal]}, index=cal)
+    w = lab.withbot(v6, pd.Series(dtype=float), b); fee = (lab.COST + 0.003) * 0.1
+    assert w.index[0] == pd.Timestamp(lab.LATE) and w["2027-01-07"] == 100 and w["2027-01-08"] == pytest.approx(100 * (1 - fee)) and w["2027-01-11"] == pytest.approx(w["2027-01-08"] * 1.1)      # Bitcoin doubles, a tenth of the fund is in it
+    late = lab.withbot(v6, pd.Series(dtype=float), b.drop(pd.Timestamp("2027-01-11"))); assert late["2027-01-11"] == late["2027-01-08"] and late["2027-01-12"] == pytest.approx(w["2027-01-12"])      # a night without a run is caught up
+    again = lab.withbot(v6, w[:"2027-01-11"] * 2, b); assert again["2027-01-12"] == pytest.approx(w["2027-01-12"] * 2)
+    none = lab.withbot(v6, pd.Series(dtype=float), pd.DataFrame({"price": [], "share": []}, index=pd.DatetimeIndex([]), dtype=float)); assert (none == 100).all()                                     # no bot, no Bitcoin

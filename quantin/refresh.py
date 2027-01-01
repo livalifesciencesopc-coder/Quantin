@@ -221,7 +221,7 @@ def research_jobs() -> None:
 
 def commit_paper(report: Path) -> None:
     from . import record
-    try: log("  paper record: " + record.commit(["paper", "lab", "desk", "news"], f"Paper portfolio update {report.stem}"))
+    try: log("  paper record: " + record.commit(["paper", "lab", "desk", "news", "bot"], f"Paper portfolio update {report.stem}"))
     except Exception as e: log(f"  paper record: failed to commit ({type(e).__name__}: {e})")
 
 
@@ -254,6 +254,12 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
             try: investors(quarter)
             except Exception as e: log(f"  investor holdings failed, old ledger kept ({type(e).__name__}: {e})")
         log("4/4 Paper portfolio"); report = paper.update()
+        try:
+            from . import bot
+            r = bot.run(); t = r["trade"]; log(f"  Bitcoin bot: ${r['value']:,.0f}, {r['share']:.0%} in Bitcoin at ${r['price']:,.0f}" + (f"; {'bought' if t['side'] == 'buy' else 'sold'} ${t['dollars']:,.0f}" if t else "; no trade") + (f" ({r['note']})" if r["note"] else "") + (f"; no answer from {', '.join(r['failed'])}" if r["failed"] else ""))
+            if t: notify("Quantin Bitcoin bot", f"{'Bought' if t['side'] == 'buy' else 'Sold'} ${t['dollars']:,.0f} of Bitcoin at ${t['price']:,.0f} (paper)")
+        except Exception as e:
+            log(f"  Bitcoin bot failed ({type(e).__name__}: {e})")
         try:
             from . import lab
             lab.update(); log("  forward lab updated")

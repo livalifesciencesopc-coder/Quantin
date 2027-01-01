@@ -7,9 +7,11 @@ a changed idea is a new entry with a later start.
 Each line is the growth of $100 with no deposits, after trading costs of 0.05% a side. Holdings move only at the
 31 March and 30 September checks, like v6. At the start each rule holds what it chose at the last check, moved with prices.
 
-"brake" joined later: it starts at the close of 4 January 2027 at v6's value on that day. In each month it holds v6 when the S&P 500's daily moves in the
-month before were of their usual size or smaller, and less of v6, with the rest in Treasury bills, when they were larger. It never borrows.
-Why: research/papers. On the US market since 1927 that cost about 1 point a year and cut the worst fall from 84% to 48%.
+Two rules joined later. Both start at the close of 4 January 2027 at v6's value on that day, and neither borrows.
+  "brake": in each month it holds v6 when the S&P 500's daily moves in the month before were of their usual size or smaller, and less of v6, with the rest in
+  Treasury bills, when they were larger. Why: research/papers. On the US market since 1927 that cost about 1 point a year and cut the worst fall from 84% to 48%.
+  "withbot": v6 with up to 20% of the fund in Bitcoin. The share is 20% times what the Bitcoin bot (quantin/bot.py) holds after its run that night, paid for out of v6.
+  Why: research/bitcoin/beside_v6.py. The two hardly move together, so the bot added to v6 in each of three periods with no deeper falls.
 
 Files (kept in git; history only ever gets new rows):
   lab/history.csv    one row per trading day
@@ -32,7 +34,8 @@ from . import core
 ROOT = Path("lab")
 START = "2026-12-30"          # the first close after the rules below were written
 COST = 0.0005
-BRAKE = "2027-01-04"          # the first close after the brake was written
+LATE = "2027-01-04"           # the first close after the two late rules were written
+BOT_MAX = 0.20                # most of the fund that "withbot" puts in Bitcoin
 LEDGER = "data/ledger80_quarters.parquet"
 RULES = {
     "v6": "Core rule v6 (frozen)",
@@ -41,6 +44,7 @@ RULES = {
     "mega8": "The 8 largest non-financial companies, no other rule, equal money",
     "sp500": "S&P 500 with dividends",
     "brake": "v6 with a brake: part of it in Treasury bills after a month when the S&P 500 swung more than usual; never borrows",
+    "withbot": "v6 with the Bitcoin bot: up to 20% of the fund in Bitcoin when the bot holds it, the rest in v6",
 }
 
 
@@ -72,7 +76,7 @@ def brake_share(spy: pd.Series) -> pd.Series:
     size = spy.pct_change().pow(2).groupby(spy.index.to_period("M")).mean(); return (size.expanding(12).median() / size).clip(upper=1.0)
 
 
-def brake(v6: pd.Series, known: pd.Series, spy: pd.Series, bills: pd.Series | None = None, start: str = BRAKE) -> pd.Series:
+def brake(v6: pd.Series, known: pd.Series, spy: pd.Series, bills: pd.Series | None = None, start: str = LATE) -> pd.Series:
     """The brake's value on every day of `v6` from `start` on. Days already in `known` stay as they were recorded."""
     share = brake_share(spy); hold = lambda d: float(share.get(d.to_period("M") - 1, 1.0)); out = known.dropna().to_dict(); days = v6.index[v6.index >= pd.Timestamp(start)]
     b = pd.Series(1.0, index=days) if bills is None else bills.reindex(days, method="ffill")
@@ -80,6 +84,19 @@ def brake(v6: pd.Series, known: pd.Series, spy: pd.Series, bills: pd.Series | No
         if d in out: continue
         if p is None: out[d] = float(v6[d]); continue
         w, rest = hold(d), b[d] / b[p] - 1; out[d] = out[p] * (1 + w * (v6[d] / v6[p] - 1) + (1 - w) * (0.0 if np.isnan(rest) else rest) - 2 * COST * abs(w - hold(p)))
+    return pd.Series(out, dtype=float).sort_index()
+
+
+def withbot(v6: pd.Series, known: pd.Series, bot: pd.DataFrame, start: str = LATE) -> pd.Series:
+    """v6 with up to 20% of the fund in Bitcoin, on every day of `v6` from `start` on. `bot`: its price and share by day, as noted in its run the night after that day.
+    A night without a run keeps the last share; the price catches up at the next one. Days already in `known` stay as they were recorded."""
+    from .bot import COST as FEE
+    out = known.dropna().to_dict(); days = v6.index[v6.index >= pd.Timestamp(start)]; B = bot.reindex(bot.index.union(days)).ffill().reindex(days); f = (BOT_MAX * B.share).fillna(0.0)
+    for k, d in enumerate(days):
+        if d in out: continue
+        if k == 0: out[d] = float(v6[d]); continue
+        p = days[k - 1]; b = B.price[d] / B.price[p] - 1; b = 0.0 if np.isnan(b) else b
+        out[d] = out[p] * (1 + f[p] * b + (1 - f[p]) * (v6[d] / v6[p] - 1) - (COST + FEE) * abs(f[p] - (f[days[k - 2]] if k > 1 else 0.0)))
     return pd.Series(out, dtype=float).sort_index()
 
 
@@ -136,7 +153,7 @@ def update(end: str | None = None, start: str = START) -> Path:
     ar = core.build(end); checks = core.run(ar); first = max(i for i, d in enumerate(ar.DATES) if d <= start); idx = range(first, len(ar.DATES))
     targets, failed = {}, {}
     for r in RULES:
-        if r == "brake": continue
+        if r in ("brake", "withbot"): continue
         try: targets[r] = {ar.DATES[i]: choose(r, ar, checks, i) for i in idx}
         except Exception as e: failed[r] = str(e)
     px = paper._prices({t for tg in targets.values() for w in tg.values() for t in w}, str(pd.Timestamp(ar.DATES[first]) - pd.Timedelta(days=15))[:10], end)
@@ -150,10 +167,15 @@ def update(end: str | None = None, start: str = START) -> Path:
         rows = pd.DataFrame({c: old[c].iloc[-1] * add[c] / new[c].get(last, np.nan) if c in add and c in old and last in new.index else np.nan for c in cols}, index=add.index)   # carry on from what was recorded
     else:
         old, rows = None, 100 * new.reindex(columns=cols)
-    both = rows if old is None else pd.concat([old, rows]); bil = Path("data/reference/bil_full.csv")
-    line = brake(both["v6"].dropna(), both["brake"], spy, paper._spy(bil) if bil.exists() else None); rows["brake"] = line.reindex(rows.index); _write(hf, rows, "a")
-    if len(line): x = float(brake_share(spy).get(pd.Timestamp(end).to_period("M") - 1, 1.0)); state["brake"] = {**{t: w * x for t, w in state.get("v6", {}).items()}, "BIL": 1 - x}
-    else: failed["brake"] = f"joins at the close of {BRAKE}"
+    both = rows if old is None else pd.concat([old, rows]); v6 = both["v6"].dropna(); bil, bf = Path("data/reference/bil_full.csv"), Path("bot/history.csv")
+    bot = pd.read_csv(bf, parse_dates=["day"]).set_index("day")[["price", "share"]] if bf.exists() else pd.DataFrame({"price": [], "share": []}, index=pd.DatetimeIndex([]), dtype=float)
+    lines = {"brake": brake(v6, both["brake"], spy, paper._spy(bil) if bil.exists() else None), "withbot": withbot(v6, both["withbot"], bot)}
+    left = {"brake": ("BIL", 1 - float(brake_share(spy).get(pd.Timestamp(end).to_period("M") - 1, 1.0))), "withbot": ("Bitcoin", BOT_MAX * float(bot.share[:end].iloc[-1]) if len(bot[:end]) else 0.0)}
+    for r, line in lines.items():
+        rows[r] = line.reindex(rows.index); name, x = left[r]
+        if len(line): state[r] = {**{t: w * (1 - x) for t, w in state.get("v6", {}).items()}, name: x}
+        else: failed[r] = f"joins at the close of {LATE}"
+    _write(hf, rows, "a")
     (ROOT / "state.json").write_text(json.dumps({"started": start, "last": end, "ports": {r: {"weights": {t: round(x, 6) for t, x in w.items()}} for r, w in state.items()}}, indent=1) + "\n")
     return _report(state, failed)
 
@@ -170,7 +192,7 @@ def _report(state: dict, failed: dict) -> Path:
     L = ["# Forward lab", "", f"Rules fixed before {START} and run forward from that close. {days} trading day{'s' if days != 1 else ''} so far, to {str(h.index[-1])[:10]}. "
          "Fewer than about 250 days says nothing; three years says something.", "", "| Rule | $100 is now | Against the S&P 500 | Worst fall |", "|---|---|---|---|"]
     for r, text in RULES.items():
-        if pd.isna(last.get(r, np.nan)): L.append(f"| {text} | {'' if r == 'brake' else 'not running: '}{failed.get(r, 'no prices')} | | |"); continue
+        if pd.isna(last.get(r, np.nan)): L.append(f"| {text} | {'' if r in failed and failed[r].startswith('joins') else 'not running: '}{failed.get(r, 'no prices')} | | |"); continue
         s = h[r].dropna(); L.append(f"| {text} | ${last[r]:.2f} | {(last[r] - last['sp500']) / 100:+.1%} | {(s / s.cummax() - 1).min():.1%} |")
     L += ["", "## What each rule holds", ""]
     for r, w in state.items():

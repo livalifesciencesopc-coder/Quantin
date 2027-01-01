@@ -46,8 +46,8 @@ def needed(largest: int = 400) -> list[str]:
     out: set[str] = set()
     for f in (Path("paper/state.json"), Path("lab/state.json")):
         if f.exists():
-            for port in json.loads(f.read_text()).get("ports", {}).values():
-                out |= set(port.get("weights", {}))
+            for name, port in json.loads(f.read_text()).get("ports", {}).items():
+                if name not in ("brake", "withbot"): out |= set(port.get("weights", {}))       # those two hold v6 plus Treasury bills or Bitcoin
     for f in (Path("desk/calls.csv"), Path("desk/candidates.csv")):
         if f.exists():
             out |= {r["ticker"].strip().upper() for r in csv.DictReader(open(f)) if r.get("ticker")}
@@ -59,7 +59,7 @@ def needed(largest: int = 400) -> list[str]:
         k = pd.read_csv(core.SCREENS / checks[-1] / "key.csv", usecols=["ticker", "mcap"]).dropna().sort_values("mcap", ascending=False)
         out |= set(k.ticker.head(largest))
     from . import news
-    return sorted(t for t in out | news.covered() if t and t not in ("SPY", "BIL"))
+    return sorted(t for t in out | news.covered() if t and t != "SPY")
 
 
 def market_day_over(now: dt.datetime | None = None) -> dt.date:
