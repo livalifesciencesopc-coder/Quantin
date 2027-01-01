@@ -26,5 +26,11 @@ def watchlist(repo: Path) -> set[str]:
     return {l.split("#")[0].strip().upper() for l in f.read_text().splitlines() if l.split("#")[0].strip()}
 
 
+def news_trades(repo: Path) -> set[str]:
+    """Stocks the news desk has bought or shorted and not closed yet."""
+    f = repo / "news" / "state.json"
+    return {t["ticker"] for t in json.loads(f.read_text())["trades"] if t["status"].startswith("open")} if f.exists() else set()
+
+
 def watched(repo: Path) -> set[str]:
-    return set(holdings(repo)) | open_call_tickers(repo) | watchlist(repo)
+    return set(holdings(repo)) | open_call_tickers(repo) | watchlist(repo) | news_trades(repo)

@@ -250,6 +250,16 @@ def cmd_council(args):
           f"Cost ${r['usd']:.2f}, ${r['month_usd']:.2f} this month." + (f" Stopped by an error: {r['error']}" if r["error"] else ""))
 
 
+def cmd_news(args):
+    """The news desk: show it, or write down a ruling made by hand."""
+    from . import news
+    if args.what == "rule":
+        x = next((e for e in news.waiting() if e["ticker"] == args.ticker.upper()), {})
+        r = news.record(dict(verdict=args.verdict, sure=args.sure, news=args.news, why=args.why, wrong_if=args.wrong_if, sources=args.sources), args.ticker, args.company or x.get("company", ""), x.get("triggers"), x.get("fall"), args.by)
+        print(f"{r['id']} {r['ticker']}: {r['verdict']}, {float(r['sure']):.0%} sure. Trade: {r['action']}" + (f", because: {r['note']}" if r["note"] else ""))
+    print(news.update().read_text())
+
+
 def cmd_lab(args):
     """Value the forward-lab rules to the latest prices and show the scoreboard."""
     from . import lab
@@ -334,6 +344,10 @@ def main(argv=None):
     ib = sub.add_parser("inbox", help="read new SEC filings by the companies Quantin follows"); ib.add_argument("--identity"); ib.set_defaults(fn=cmd_inbox)
     cn = sub.add_parser("council", help="run the council on tonight's filings, or on one company: council NVDA 'your question'")
     cn.add_argument("ticker", nargs="?"); cn.add_argument("question", nargs="*"); cn.set_defaults(fn=cmd_council)
+    nw = sub.add_parser("news", help="the news desk: buys scares and shorts lasting problems, on paper"); nw.set_defaults(fn=cmd_news, what=""); ns = nw.add_subparsers(dest="what")
+    nr = ns.add_parser("rule", help="write down a ruling made by hand"); nr.add_argument("ticker"); nr.add_argument("verdict", choices=["scare", "problem", "neither"]); nr.add_argument("--sure", type=float, default=.5)
+    for a in ("--news", "--why", "--wrong-if", "--sources"): nr.add_argument(a, required=True)
+    nr.add_argument("--company", default=""); nr.add_argument("--by", default="by hand")
     lb = sub.add_parser("lab", help="the forward lab: rules fixed in advance, run forward next to v6")
     lb.add_argument("--as-of"); lb.set_defaults(fn=cmd_lab)
 

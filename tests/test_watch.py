@@ -96,11 +96,14 @@ class FakeClient:
         self.calls = []; self.triage_yes = triage_yes
         self.replies = {"analyst": _call(), "red": {"agree": True, "strongest_objection": "price already fell", "premortem": "x"},
                         "risk": {"approve": True, "max_weight": 0.03, "note": "ok"}, "cio": {**_call(), "ruling": "Analyst wins."}}
+        self.replies.update(prosecutor={"profit_at_risk": 0.2, "best_fact": "x", "sources": "s"}, defender={"best_fact": "y", "sources": "s"},
+                            judge={"verdict": "scare", "sure": 0.8, "news": "A bill may limit sales to China", "why": " ".join(["figure"] * 12), "wrong_if": "profit falls by half", "sources": "10-Q"})
         self.replies.update(seats or {})
         self.messages = SimpleNamespace(create=self.create)
 
     def create(self, model, system="", **kw):
-        seat = ("triage" if "screen events" in system else "analyst" if "ANALYST seat" in system else
+        seat = ("prosecutor" if "the PROSECUTOR" in system else "defender" if "the DEFENDER" in system else "judge" if "the JUDGE" in system else
+                "triage" if "screen events" in system else "analyst" if "ANALYST seat" in system else
                 "red" if "RED TEAM" in system else "risk" if "RISK OFFICER" in system else "cio")
         self.calls.append(seat)
         u = SimpleNamespace(input_tokens=1000, output_tokens=200, cache_read_input_tokens=0, cache_creation_input_tokens=0,

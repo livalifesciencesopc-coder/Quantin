@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timezone
 
 from .. import net
-from . import ai, casefile, council, market, sec, universe
+from . import ai, casefile, council, market, sec, trial, universe
 from .outbox import Notifier, git_sync, heartbeat, write_call
 from .settings import Settings
 from .store import Store
@@ -35,7 +35,8 @@ class Watcher:
         self.started = time.time(); self.last: dict | None = None      # the latest council decision, as JSON
 
     # ------------------------------------------------------------------ event handling (plain function, tested)
-    # levels: "council" = all four seats; "triage" = the cheap model decides whether it goes on; "reading" = the analyst alone, unless he wants a call
+    # levels: "council" = all four seats; "triage" = the cheap model decides whether it goes on; "reading" = the analyst alone, unless he wants a call;
+    # "news" = bad news: prosecutor, defender and judge, and the news desk acts on the ruling
     def context(self) -> str:
         w = universe.holdings(self.s.repo)
         top = ", ".join(f"{t} {x:.1%}" for t, x in sorted(w.items(), key=lambda kv: -kv[1]))
@@ -55,6 +56,9 @@ class Watcher:
     def _handle(self, ev: dict, level: str) -> str:
         if not self.client: return "logged (no AI key)"
         if not self.budget.allowed(): return "logged (budget paused)"
+        from .. import news
+        x = ev.get("extra") or {}
+        if level == "news" or (ev["source"] == "price" and x.get("rel", 0) <= -news.FALL) or (ev["source"] == "sec" and news.trouble(dict(form=ev.get("kind") or "", items=" ".join(x.get("items") or [])))): return self._trial(ev)
         if level == "triage":
             go, why = ai.triage(self.client, self.s.triage_model, self.budget, ev)
             if not go: return f"triage: no ({why})"
@@ -78,6 +82,22 @@ class Watcher:
         elif level == "council":
             self.notify(f"Council reviewed {ev.get('ticker')}: no call", str(j.get("summary", ""))[:200],
                         priority="low", url=self.s.github_blob + rel)
+        return outcome
+
+    def _trial(self, ev: dict) -> str:
+        """A scare or a lasting problem? The ruling goes to the news desk, whose rules decide the paper trade."""
+        from .. import news
+        case = casefile.build(self.s.repo, ev, self.s.sec_user_agent, (self.s.alpaca_key, self.s.alpaca_secret))
+        result = trial.hold(self.client, self.s, self.budget, case, ev); j = self.last = result["final"]
+        if news.check(j):
+            why = f"The AI's answer could not be used ({', '.join(news.check(j))}), so there is no ruling on this news and no trade."
+            j = self.last = result["final"] = dict(verdict="neither", sure=.5, news=ev.get("title", ""), why=why, wrong_if="-", sources="-", summary=why)
+        row = news.record(j, ev["ticker"], ev.get("company", ""), ev.get("triggers") or [ev["id"]], ev["fall"] if "fall" in ev else (ev.get("extra") or {}).get("rel"), "AI", self.s.repo)
+        outcome = f"news: {row['id']} {row['verdict']}, {row['action']}" + (f" ({row['note']})" if row["note"] else "")
+        journal = council.write_journal(self.s.repo, ev, case, result, outcome); git_sync(self.s.repo, f"News desk: {outcome[:60]}", self.s.git_push, log.warning)
+        done = {"buy": "buys", "short": "shorts"}.get(row["action"])
+        self.notify(f"News desk {done} {row['ticker']} on paper" if done else f"News desk on {row['ticker']}: no trade", f"{row['verdict'].title()}, {float(row['sure']):.0%} sure. {row['news']} {row['note']}".strip()[:300],
+                    priority="high" if done else "low", url=self.s.github_blob + journal.relative_to(self.s.repo).as_posix())
         return outcome
 
     def _decide(self, j: dict, ev: dict):

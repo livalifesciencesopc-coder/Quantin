@@ -163,10 +163,29 @@ def deliberation(f: Path) -> dict:
     """One saved council discussion, taken apart into its seats."""
     t = f.read_text(errors="replace"); grab = lambda k: (re.search(rf"^\*\*{k}:\*\* (.*)$", t, re.M) or [None, ""])[1]
     talk = t.split("\n<details><summary>Case file")[0]; seats = []
-    for m in re.finditer(r"^## (Analyst|Red team|Risk officer|CIO)\n(.*?)(?=^## (?:Analyst|Red team|Risk officer|CIO)\n|^---$|\Z)", talk, re.M | re.S):
+    for m in re.finditer(r"^## (Analyst|Red team|Risk officer|CIO|Prosecutor|Defender|Judge)\n(.*?)(?=^## (?:Analyst|Red team|Risk officer|CIO|Prosecutor|Defender|Judge)\n|^---$|\Z)", talk, re.M | re.S):
         seats.append((m[1], re.sub(r"```json.*?```", "", m[2], flags=re.S).strip()))
     return dict(when=f.name[:10], ticker=(re.search(r"^# Council: (\S+)", t) or [None, "?"])[1], title=(re.search(r"^# Council: \S+ - (.*)$", t, re.M) or [None, ""])[1],
                 outcome=grab("Outcome"), summary=grab("Summary"), ruling=grab("CIO ruling"), seats=seats)
+
+
+def news_desk() -> str:
+    from . import news
+    f = Path("news/state.json"); out = "<h2>News desk</h2>"
+    say = (f"<p>When bad news hits one of the {news.TOP} largest companies, it decides: a passing scare, or a lasting problem? It buys scares ({news.BUY:.0%} of the fund each) and shorts problems ({news.SHORT:.1%} each), "
+           f"if it is at least {news.SURE:.0%} sure. Trades last six months. Paper money, kept next to the fund.</p>")
+    if not f.exists(): return out + say + "<p>It starts at the next refresh.</p>"
+    st = json.loads(f.read_text()); v = _rows("news/verdicts.csv"); by = {t["id"]: t for t in st["trades"]}; n = lambda x: "" if x is None else pct(x); done = [m for m in st["marks"] if m["done"]]; rows = []
+    for x in v[::-1][:25]:
+        t = by.get(x["id"], {}); what = {"buy": "Buy", "short": "Short"}.get(x["action"], "No trade")
+        state = (e(t["status"][:1].upper() + t["status"][1:]) + (f": {e(t['why'])}" if t.get("why") else "")) if t else e(x["note"][:1].upper() + x["note"][1:])
+        rows.append([f"<b>{e(x['ticker'])}</b><div class='q'>{day(x['made'][:10])}</div>", f"{e(x['verdict'].title())}, {float(x['sure']):.0%} sure<div class='q'>{e(x['news'])}</div><details><summary>Why</summary><p>{e(x['why'])}</p><p>Wrong if: {e(x['wrong_if'])}</p><p class='q'>Ruled by: {e(x['judge'])}</p></details>",
+                     f"<b>{what}</b><div class='q'>{state}</div>", n(t.get("now")), n(t.get("sp")), n(t.get("rel"))])
+    left = news.waiting()
+    add = round(st["with_desk"] - st["fund"], 2)
+    out += say + f"<p>$100 in the fund since {day(st['started'])} is now ${st['fund']:.2f} without the desk and <b>${st['with_desk']:.2f}</b> with it ({'level' if not add else pct(add / 100, 2)}). Finished rulings: {len(done)}, right: {sum(m['right'] for m in done)}.</p>"
+    out += table(["Company", "Ruling", "Trade", "Stock", "S&amp;P 500", "For us"], rows, "calls", num=(3, 4, 5)) if rows else "<p>No rulings yet.</p>"
+    return out + (f"<p>Waiting for a ruling: {e(', '.join(w['ticker'] for w in left))}." + ("" if file_key() else " The judge needs the AI key.") + "</p>" if left else "")
 
 
 def council() -> str:
@@ -175,7 +194,7 @@ def council() -> str:
     if not fs: return out + f"{'No discussions yet.' if file_key() else 'It has not met yet: it needs an AI key.'}</p>"
     out += "Its calls are scored like the desks' and have no power over the money yet.</p>"
     for d in map(deliberation, fs):
-        verdict = "Call written" if "CALL" in d["outcome"] else "No call"
+        verdict = {"buy": "Bought", "short": "Shorted"}.get((re.match(r"news: \S+ \w+, (\w+)", d["outcome"]) or [None, ""])[1], "No trade") if d["outcome"].startswith("news:") else "Call written" if "CALL" in d["outcome"] else "No call"
         out += (f"<details class='talk'><summary><b>{e(d['ticker'])}</b> {day(d['when'])}. {verdict}. {e(d['summary'][:220])}</summary><p class='q'>{e(d['title'])}</p>" + (f"<p><b>Ruling.</b> {e(d['ruling'])}</p>" if d["ruling"] else "")
                 + "".join(f"<h3>{e(s)}</h3>{prose(m) or '<p>No memo.</p>'}" for s, m in d["seats"]) + "</details>")
     return out
@@ -222,6 +241,7 @@ def machine(st: dict, today: date) -> str:
             ["Rule race", "Runs rival rules next to it from the same day", ok if Path("lab/history.csv").exists() else "<span class='off'>\u25cb Starts at the next close</span>"],
             ["Red-flag desk", "Names stocks to avoid", "Calls by hand, no power yet"], ["Undercurrents desk", "Names stocks to own", "Calls by hand, no power yet"],
             ["Filing listener", f"Reads new SEC filings after every refresh", ok if inbox else "<span class='off'>\u25cb Starts at the next refresh</span>"],
+            ["News desk", "Buys scares and shorts lasting problems, on paper", ok if live and Path("news/state.json").exists() else off + "<div class='q'>needs an AI key to rule by itself</div>"],
             ["Council", "Analyst, red team, risk officer and CIO argue over each serious event", ok if live else off + "<div class='q'>needs an AI key</div>"],
             ["Prices", f"{'Free ones from Yahoo since ' + day(sh) + ', because Sharadar has lapsed' if lapsed else 'Sharadar'}. Latest: {day(st['last'])}", bad_ if old else ok],
             ["Company accounts", f"From the SEC, updated every 30 days. Last: {day(acc)}", ok if (today - date.fromisoformat(acc)).days <= 45 else bad_]]
@@ -289,7 +309,7 @@ def write(out: Path = OUT, today: date | None = None) -> Path:
     warn = f"<p class='warn'>Prices are {age} days old. The numbers below are from {day(st['last'])}.</p>" if age > 5 else ""
     sec = lambda x: f"<section>{x}</section>" if x else ""
     body = (f"<header><b>Quantin</b><span>Prices to {day(st['last'])}. Page written {datetime.now():%H:%M} on {day(today)}.</span></header>{warn}{part(lead, st)}"
-            f"<section class='two'><div>{part(history)}</div><aside>{part(next_dates, st, today)}</aside></section>{sec(part(holdings, st))}{sec(part(lab))}{sec(part(calls, st['last']))}{sec(part(council))}"
+            f"<section class='two'><div>{part(history)}</div><aside>{part(next_dates, st, today)}</aside></section>{sec(part(holdings, st))}{sec(part(news_desk))}{sec(part(lab))}{sec(part(calls, st['last']))}{sec(part(council))}"
             f"{sec(part(filings, st, today))}{sec(part(candidates))}{sec(part(machine, st, today))}")
     tmp = out.with_suffix(".part")
     tmp.write_text(f"<!DOCTYPE html>\n<html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Quantin</title><style>{CSS}</style></head><body><main>{body}</main><script>{JS}</script></body></html>\n", encoding="utf-8")

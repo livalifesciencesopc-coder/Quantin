@@ -1,4 +1,4 @@
-"""The council without a server: after each refresh it takes the new filings that matter, and one unread candidate, to the council.
+"""The council without a server. After each refresh: rulings on bad news first, then the new filings that matter, then one unread candidate.
 
 It is on only when anthropic_key.txt in the quantin folder holds a key (the owner's own; git ignores the file). It is paid from
 the monthly Claude API credit and stops at the limits below. Nothing here can touch the portfolio: the council writes dated calls.
@@ -11,9 +11,11 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from .. import news
 from . import casefile, universe
 from .settings import Settings, file_key
 
+TRIALS = 3              # rulings on bad news in a night; the rest wait, for two weeks at most
 REVIEWS = 2             # filings that go to the full council in a night, most serious first; the rest wait for the next night
 READINGS = 1            # unread candidates read in a night
 USD_A_NIGHT = 5.0       # no new review starts once this much has been spent tonight
@@ -40,11 +42,11 @@ def _csv(f: Path) -> list[dict]:
 
 
 def filing_events(repo: Path, today: date) -> list[dict]:
-    """New filings worth the council's time: serious ones by any company we follow, then the rest by holdings and open calls."""
+    """New filings worth the council's time: serious ones by any company we follow, then the rest by holdings and open calls. Plain bad news goes to the news desk instead."""
     held, called = set(universe.holdings(repo)), universe.open_call_tickers(repo); start = (today - timedelta(days=LOOK_BACK)).isoformat(); out = []
     for r in _csv(repo / "desk" / "inbox.csv"):
         ours = r["ticker"] in held or r["ticker"] in called
-        if r["filed"] < start or r["level"] == "routine" or (r["level"] == "look" and not ours): continue
+        if r["filed"] < start or r["level"] == "routine" or (r["level"] == "look" and not ours) or news.trouble(r): continue
         ev = dict(id=f"sec:{r['accession']}", source="sec", ticker=r["ticker"], kind=r["form"], url=r["url"], level="council" if r["level"] == "serious" else "triage",
                   title=f"{r['ticker']} ({r['company']}) filed a {r['form']} on {r['filed']}: {r['what']}", extra={"items": r["items"].split()})
         out.append((0 if r["level"] == "serious" else 1, 0 if ours else 1, r["filed"], ev))
@@ -87,8 +89,12 @@ def run(repo: Path, client=None, store=None, notify=None, today: date | None = N
     """Tonight's work. {'on': False} when there is no key."""
     repo = Path(repo); today = today or date.today(); w = _watcher(repo, client, store, notify)
     if not w.client: return dict(on=False)
-    before = w.store.month_spend(); spent = lambda: w.store.month_spend() - before; done = dict(on=True, reviewed=[], sorted_out=0, read=[], waiting=0, error="")
+    before = w.store.month_spend(); spent = lambda: w.store.month_spend() - before; done = dict(on=True, trials=[], reviewed=[], sorted_out=0, read=[], waiting=0, error="")
     try:
+        for ev in news.waiting(repo, today):
+            if w.store.seen(ev["id"]): continue
+            if len(done["trials"]) >= TRIALS or spent() >= USD_A_NIGHT or not w.budget.allowed(): done["waiting"] += 1; continue
+            out = w.handle(ev); done["trials"].append((ev["ticker"], out)); log(f"  ruling on {ev['ticker']}: {out[:200]}")
         for ev in filing_events(repo, today):
             if w.store.seen(ev["id"]): continue
             if len(done["reviewed"]) >= REVIEWS or spent() >= USD_A_NIGHT or not w.budget.allowed(): done["waiting"] += 1; continue

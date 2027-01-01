@@ -54,6 +54,7 @@ def test_research_download_runs_until_finished_and_never_breaks_the_refresh(tmp_
     monkeypatch.chdir(tmp_path); (tmp_path / "logs").mkdir(); said, calls = [], []; monkeypatch.setattr(refresh, "log", said.append); monkeypatch.setattr(refresh, "notify", lambda *a: None)
     def run(cmd, stdout=None, **k): calls.append(cmd); stdout.write("Stopped, out of time for tonight: 5 new reports\n")
     monkeypatch.setattr(refresh.subprocess, "run", run); refresh.research_jobs(); assert not calls                         # nothing asked for
-    (tmp_path / "data/exam").mkdir(parents=True); (tmp_path / "data/exam/companies.csv").write_text("x"); refresh.research_jobs(); assert calls[0][1:] == ["research/exam/fetch.py", "--minutes", "240"] and "Stopped" in said[-1]
+    (tmp_path / "data/exam").mkdir(parents=True); (tmp_path / "data/exam/companies.csv").write_text("x"); refresh.research_jobs(); assert not calls                # the script isn't there
+    (tmp_path / "research/exam").mkdir(parents=True); (tmp_path / "research/exam/fetch.py").write_text("x"); refresh.research_jobs(); assert calls[0][1:] == ["research/exam/fetch.py", "--minutes", "240"] and "Stopped" in said[-1]
     (tmp_path / "data/exam/fetch_done.txt").write_text("x"); refresh.research_jobs(); assert len(calls) == 1
     (tmp_path / "data/exam/fetch_done.txt").unlink(); monkeypatch.setattr(refresh.subprocess, "run", lambda *a, **k: 1 / 0); refresh.research_jobs(); assert "failed" in said[-1]

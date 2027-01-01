@@ -199,21 +199,27 @@ def screens(dates: list[str]) -> None:
         run([sys.executable, "research/sandbox/build_screen.py", d, "--v3", f"--out={core.SCREENS}"])
 
 
-def research_jobs(minutes: int = 240) -> None:
+JOBS = [  # what, script, needs, finished when this exists, log, minutes a night
+    ("Company announcements around 378 past falls, for the news judge's blind test", "research/news/releases.py", "data/news_shocks.csv", "data/news/done.txt", "logs/news_fetch.log", 60),
+    ("Old yearly reports for the 2000-2012 test", "research/exam/fetch.py", "data/exam/companies.csv", "data/exam/fetch_done.txt", "logs/exam_fetch.log", 240),
+]
+
+
+def research_jobs() -> None:
     """One-off research downloads that Siddharth asked for. They run last, so they can never hold up the fund, and stop for good when finished."""
-    exam = Path("data/exam")
-    if not (exam / "companies.csv").exists() or (exam / "fetch_done.txt").exists(): return
-    log("   Old yearly reports for the 2000-2012 test (progress in logs/exam_fetch.log, at most 4 hours a night)")
-    try:
-        with open("logs/exam_fetch.log", "a") as fh: subprocess.run([sys.executable, "research/exam/fetch.py", "--minutes", str(minutes)], stdout=fh, stderr=subprocess.STDOUT, timeout=(minutes + 30) * 60)
-        last = Path("logs/exam_fetch.log").read_text(errors="replace").strip().splitlines()[-1]; log(f"  {last[:200]}"); notify("Quantin: old reports", last[:140])
-    except Exception as e:
-        log(f"  old reports failed ({type(e).__name__}: {e})")
+    for what, script, needs, done, out, minutes in JOBS:
+        if not (Path(needs).exists() and Path(script).exists()) or Path(done).exists(): continue
+        log(f"   {what} (progress in {out}, at most {minutes} minutes a night)")
+        try:
+            with open(out, "a") as fh: subprocess.run([sys.executable, script, "--minutes", str(minutes)], stdout=fh, stderr=subprocess.STDOUT, timeout=(minutes + 30) * 60)
+            last = Path(out).read_text(errors="replace").strip().splitlines()[-1]; log(f"  {last[:200]}"); notify("Quantin research", last[:140])
+        except Exception as e:
+            log(f"  {script} failed ({type(e).__name__}: {e})")
 
 
 def commit_paper(report: Path) -> None:
     from . import record
-    try: log("  paper record: " + record.commit(["paper", "lab", "desk"], f"Paper portfolio update {report.stem}"))
+    try: log("  paper record: " + record.commit(["paper", "lab", "desk", "news"], f"Paper portfolio update {report.stem}"))
     except Exception as e: log(f"  paper record: failed to commit ({type(e).__name__}: {e})")
 
 
@@ -257,6 +263,11 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
         except Exception as e:
             log(f"  rule numbers export failed: {e}")
         try:
+            from . import news
+            found = news.scan(); log("  sudden falls: " + (", ".join(f"{x['ticker']} {100 * x['fall']:.0f} points on {x['day']}" for x in found) or "no new ones"))
+        except Exception as e:
+            log(f"  looking for sudden falls failed ({type(e).__name__}: {e})")
+        try:
             from .watch import digest
             r = digest.run(Path("."), Path("identity.txt").read_text().strip())
             log(f"  filing inbox: {r['new']} new filings by {r['companies']} companies" + (f", serious: {', '.join(x['ticker'] + ' ' + x['what'] for x in r['serious'][:6])}" if r["serious"] else "") + (f"; could not read {len(r['failed'])}" if r["failed"] else ""))
@@ -265,9 +276,14 @@ def main(accounts_too: bool = False, skip_download: bool = False) -> Path:
         try:
             from .watch import nightly
             r = nightly.run(Path("."), log=log, notify=lambda title, text, **k: notify(title, text[:140]))
-            log("  council: off (no key in anthropic_key.txt)" if not r["on"] else f"  council: {len(r['reviewed'])} filings reviewed, {r['sorted_out']} sorted out, {len(r['read'])} candidates read, {r['waiting']} waiting; ${r['usd']:.2f} tonight, ${r['month_usd']:.2f} this month" + (f"; stopped, failed with {r['error']}" if r["error"] else ""))
+            log("  council: off (no key in anthropic_key.txt)" if not r["on"] else f"  council: {len(r['trials'])} rulings on bad news, {len(r['reviewed'])} filings reviewed, {r['sorted_out']} sorted out, {len(r['read'])} candidates read, {r['waiting']} waiting; ${r['usd']:.2f} tonight, ${r['month_usd']:.2f} this month" + (f"; stopped, failed with {r['error']}" if r["error"] else ""))
         except Exception as e:
             log(f"  council failed ({type(e).__name__}: {e})")
+        try:
+            from . import news
+            news.update(); log("  news desk updated")
+        except Exception as e:
+            log(f"  news desk failed ({type(e).__name__}: {e})")
         commit_paper(report)
         if not (due or accounts_too) and (dt.date.today() - dt.date.fromisoformat(accounts_date())).days >= ACCOUNTS_EVERY:
             log("   Routine accounts update (about 1.3 GB from the SEC)")

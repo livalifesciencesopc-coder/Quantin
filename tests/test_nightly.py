@@ -20,7 +20,7 @@ def _inbox(root, *rows):
         w = csv.writer(f); w.writerow("filed ticker company form items level what url accession".split()); w.writerows(rows)
 
 
-def _row(day, t, level, n): return [day, t, t + " Co", "8-K", "4.02" if level == "serious" else "5.02", level, "something", f"https://www.sec.gov/Archives/edgar/data/1/{n:018d}/x.htm", f"{n:010d}-26-000001"]
+def _row(day, t, level, n): return [day, t, t + " Co", "8-K", "5.01" if level == "serious" else "5.02", level, "something", f"https://www.sec.gov/Archives/edgar/data/1/{n:018d}/x.htm", f"{n:010d}-26-000001"]
 
 
 @pytest.fixture(autouse=True)
