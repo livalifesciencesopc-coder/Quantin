@@ -1,6 +1,6 @@
 # Filing inbox
 
-SEC filings by the 86 companies Quantin follows, last 30 days, read 2026-12-31. Sorted by rules, not by an AI: nobody has read these yet.
+SEC filings by the 86 companies Quantin follows, last 30 days, read 2027-01-01. Sorted by rules, not by an AI: nobody has read these yet.
 
 ## Serious (0)
 

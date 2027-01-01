@@ -1,6 +1,6 @@
 # News desk
 
-Started 2026-12-31, prices to 2026-12-30. Paper money. $100 in the fund is $100.00 without the desk and $100.00 with it.
+Started 2026-12-31, prices to 2026-12-31. Paper money. $100 in the fund is $100.00 without the desk and $100.00 with it.
 Rulings: 2. Finished after six months: 0, right: 0. Waiting for a ruling: 1.
 
 | Ruling | Company | Says | Sure | Trade | Stock so far | S&P 500 | For us |
