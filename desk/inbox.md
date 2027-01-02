@@ -1,6 +1,6 @@
 # Filing inbox
 
-SEC filings by the 86 companies Quantin follows, last 30 days, read 2027-01-01. Sorted by rules, not by an AI: nobody has read these yet.
+SEC filings by the 86 companies Quantin follows closely, and bad news filed by 446 others the news desk covers, last 30 days, read 2027-01-02. Sorted by rules, not by an AI: nobody has read these yet.
 
 ## Serious (0)
 

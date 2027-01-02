@@ -9,6 +9,8 @@ Rules fixed before 2026-12-30 and run forward from that close. 1 trading day so 
 | v6's list, only names that 2 or more of 87 famous investors hold at 3%+ of their portfolio, by size | $99.16 | +0.0% | -0.8% |
 | The 8 largest non-financial companies, no other rule, equal money | $99.34 | +0.2% | -0.7% |
 | S&P 500 with dividends | $99.15 | +0.0% | -0.8% |
+| v6 with a brake: part of it in Treasury bills after a month when the S&P 500 swung more than usual; never borrows | joins at the close of 2027-01-04 | | |
+| v6 with the Bitcoin bot: up to 20% of the fund in Bitcoin when the bot holds it, the rest in v6 | joins at the close of 2027-01-04 | | |
 
 ## What each rule holds
 

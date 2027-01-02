@@ -1,0 +1,26 @@
+{
+ "started": "2027-01-01",
+ "price0": 47100.33,
+ "cash": 10000.0,
+ "coins": 0.0,
+ "peak": 10000.0,
+ "last": "2027-01-01",
+ "locked": "",
+ "trades": 0,
+ "answers": {
+  "Is it above its 50-day average?": false,
+  "Is it above its 100-day average?": false,
+  "Is it above its 150-day average?": false,
+  "Is it above its 200-day average?": false,
+  "Was its last signal a 20-day high, not a 10-day low?": true,
+  "Was its last signal a 55-day high, not a 27-day low?": false,
+  "Was its last signal a 100-day high, not a 50-day low?": false,
+  "Was its last signal a 200-day high, not a 100-day low?": false,
+  "Is it higher than 28 days ago?": true,
+  "Is it higher than 90 days ago?": false,
+  "Is it higher than 180 days ago?": false,
+  "Is it higher than 365 days ago?": false
+ },
+ "swing": 0.706,
+ "wanted": 0.0944
+}
